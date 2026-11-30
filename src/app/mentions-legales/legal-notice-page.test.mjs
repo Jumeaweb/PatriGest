@@ -11,7 +11,8 @@ const footer = source("../../components/marketing/public-footer.tsx");
 test("la page reste publique, rendue côté serveur et possède ses métadonnées", () => {
   assert.doesNotMatch(page, /^\s*["']use client["']/m);
   assert.match(serverConfiguration, /import "server-only"/);
-  assert.match(page, /title: "Mentions légales — PatriGest"/);
+  assert.match(page, /title: "Mentions légales"/);
+  assert.match(page, /canonical: "\/mentions-legales"/);
   assert.match(page, /description: "Informations légales relatives au site et au service PatriGest/);
   assert.doesNotMatch(proxy, /mentions-legales/);
 });

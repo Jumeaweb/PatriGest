@@ -10,6 +10,9 @@ import { APP_SLOGAN } from "@/lib/app";
 export const metadata: Metadata = {
   title: "PatriGest — Gestion des dossiers de personnes protégées",
   description: "Centralisez les comptes, opérations, relevés, justificatifs et éléments du patrimoine d’une personne protégée, et facilitez la préparation du compte de gestion.",
+  alternates: {
+    canonical: "/",
+  },
 };
 
 const benefits = [

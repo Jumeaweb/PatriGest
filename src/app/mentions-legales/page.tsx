@@ -14,8 +14,11 @@ import { LEGAL_NOTICE_PUBLICATION_READY_VARIABLE } from "@/lib/legal-notice-conf
 import { getLegalNoticeConfiguration } from "@/lib/legal-notice-config";
 
 export const metadata: Metadata = {
-  title: "Mentions légales — PatriGest",
+  title: "Mentions légales",
   description: "Informations légales relatives au site et au service PatriGest, édités par Jumeaweb.",
+  alternates: {
+    canonical: "/mentions-legales",
+  },
 };
 
 export default function LegalNoticePage() {

@@ -5,8 +5,11 @@ import { PublicFooter } from "@/components/marketing/public-footer";
 import { PublicHeader } from "@/components/marketing/public-header";
 
 export const metadata: Metadata = {
-  title: "Tarifs — PatriGest",
+  title: "Tarifs",
   description: "Découvrez la formule Essentiel de PatriGest et les formules prévues pour la suite.",
+  alternates: {
+    canonical: "/tarifs",
+  },
 };
 
 const cancellationPrinciples = [
