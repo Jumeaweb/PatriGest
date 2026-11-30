@@ -26,7 +26,7 @@ export async function saveTransactionProof(personId: string, transactionId: stri
   if (denial === "read_only") throw new ProofServiceError("Vous ne pouvez pas ajouter ce justificatif.", 403);
   if (denial === "closed") throw new ProofServiceError("Cette dépense appartient à un exercice clôturé.", 403);
   if (denial) throw new ProofServiceError("Dépense introuvable.", 404);
-  const { supabase } = await getAuthenticatedUser();
+  const { supabase, userId } = await getAuthenticatedUser();
   const existing = await getTransactionDocument(transactionId);
   const fileName = buildProofFileName(context.transaction.proof_reference!, context.transaction.label, file.extension);
 
@@ -34,6 +34,7 @@ export async function saveTransactionProof(personId: string, transactionId: stri
   try {
     await executeDurableTransactionProofOperation({
       client: supabase,
+      actorId: userId,
       personId,
       transactionId,
       intent,

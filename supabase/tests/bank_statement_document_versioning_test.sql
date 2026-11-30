@@ -1,7 +1,7 @@
 begin;
 
 create extension if not exists pgtap with schema extensions;
-select extensions.plan(72);
+select extensions.plan(75);
 
 select extensions.has_table('public', 'bank_statement_document_versions',
   'les versions documentaires des relevés existent');
@@ -388,7 +388,7 @@ select extensions.throws_ok($$select public.finalize_bank_statement_document_cor
   (select id from public.bank_statement_document_corrections
     where client_request_id='9b000000-0000-4000-8600-000000000010'),
   0,'9b000000-0000-4000-8700-000000000001','storage-v2')$$,
-  '55000','Le nouveau PDF n''est pas vérifié dans le stockage privé.',
+  '55000','La correction a expiré ou le PDF doit être vérifié par le serveur.',
   'la finalisation refuse un objet Storage absent');
 select extensions.is((select state from public.bank_statement_document_corrections
   where client_request_id='9b000000-0000-4000-8600-000000000010'),'reserved',
@@ -404,6 +404,24 @@ where client_request_id='9b000000-0000-4000-8600-000000000010';
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','9b000000-0000-4000-8000-000000000001',true);
+select extensions.throws_ok($$select public.finalize_bank_statement_document_correction(
+  (select id from public.bank_statement_document_corrections
+    where client_request_id='9b000000-0000-4000-8600-000000000010'),
+  0,'9b000000-0000-4000-8700-000000000001','storage-v2')$$,
+  '55000','La correction a expiré ou le PDF doit être vérifié par le serveur.',
+  'les métadonnées Storage seules ne permettent pas la publication');
+select extensions.ok(not has_function_privilege('authenticated',
+  'public.attest_bank_statement_correction_upload(uuid,uuid,bigint,uuid,text,bigint,text)','EXECUTE')
+  and not has_function_privilege('authenticated',
+  'public.finalize_verified_bank_statement_correction_internal(uuid,bigint,uuid,text)','EXECUTE'),
+  'une session authentifiée ne peut ni attester ni appeler la finalisation interne');
+reset role;
+select extensions.ok(public.attest_bank_statement_correction_upload(
+  (select id from public.bank_statement_document_corrections
+    where client_request_id='9b000000-0000-4000-8600-000000000010'),
+  '9b000000-0000-4000-8000-000000000001',0,'9b000000-0000-4000-8700-000000000001','storage-v2',140,repeat('b',64)),
+  'le scénario SQL peut enregistrer une attestation de fixture liée à l’objet et à la révision');
+set local role authenticated;
 select extensions.lives_ok($$select public.finalize_bank_statement_document_correction(
   (select id from public.bank_statement_document_corrections
     where client_request_id='9b000000-0000-4000-8600-000000000010'),
@@ -505,7 +523,7 @@ select extensions.ok(position('Un relevé rapproché est définitivement figé.'
   'public.protect_bank_statement_identity()'::regprocedure))>0,
   'le verrou historique des rapprochements validés reste inchangé');
 select extensions.ok(position('update public.bank_statements' in lower(pg_get_functiondef(
-  'public.finalize_bank_statement_document_correction(uuid,bigint,uuid,text)'::regprocedure)))=0,
+  'public.finalize_verified_bank_statement_correction_internal(uuid,bigint,uuid,text)'::regprocedure)))=0,
   'la finalisation documentaire ne contourne jamais le verrou de bank_statements');
 
 select * from extensions.finish();

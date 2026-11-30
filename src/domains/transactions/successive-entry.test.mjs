@@ -123,7 +123,8 @@ test("une erreur conserve le brouillon et ne modifie pas l'historique", () => {
 test("le justificatif est distinct de la création et réservé à la dépense réussie", () => {
   assert.doesNotMatch(action, /prepareProofFile|saveTransactionProof|proofFile/);
   assert.match(component, /transaction\.transaction_type === "expense" && transaction\.proof_reference/);
-  assert.match(component, /method: "POST", body: new FormData\(event\.currentTarget\)/);
+  assert.match(component, /uploadReservedProof\(.*\/justificatif`/);
+  assert.doesNotMatch(component, /body: new FormData\(event\.currentTarget\)/);
   assert.match(component, /\/justificatif`/);
 });
 

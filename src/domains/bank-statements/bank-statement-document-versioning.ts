@@ -5,6 +5,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/types/database";
+import { detectPdf, MAX_BANK_STATEMENT_SIZE } from "./helpers";
 
 const reservationSchema = z.object({
   operationId: z.uuid(),
@@ -135,18 +136,23 @@ export async function downloadBankStatementDocument(input: {
   return { version: version.public, storagePath: version.storagePath };
 }
 
-export async function correctValidatedBankStatementDocument(input: {
+type CorrectionContext = {
   client: SupabaseClient<Database>;
+  actorId: string;
   protectedPersonId: string;
   financialAccountId: string;
   statementId: string;
+};
+type CorrectionRpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }>;
+
+export async function reserveValidatedBankStatementCorrection(input: CorrectionContext & {
   expectedActiveRevision: number;
   clientRequestId: string;
   reason: string;
   fileName: string;
-  bytes: Uint8Array;
+  size: number;
+  sha256: string;
 }) {
-  const sha256 = createHash("sha256").update(input.bytes).digest("hex");
   const reservationResponse = await input.client.rpc("begin_bank_statement_document_correction", {
     p_protected_person_id: input.protectedPersonId,
     p_financial_account_id: input.financialAccountId,
@@ -155,8 +161,8 @@ export async function correctValidatedBankStatementDocument(input: {
     p_client_request_id: input.clientRequestId,
     p_reason: input.reason,
     p_file_name: input.fileName,
-    p_file_size: input.bytes.byteLength,
-    p_sha256: sha256,
+    p_file_size: input.size,
+    p_sha256: input.sha256,
   });
   if (reservationResponse.error) {
     throw new BankStatementDocumentError(safeRpcMessage(reservationResponse.error, "Impossible de réserver la correction documentaire."));
@@ -164,26 +170,37 @@ export async function correctValidatedBankStatementDocument(input: {
   const parsedReservation = reservationSchema.safeParse(reservationResponse.data);
   if (!parsedReservation.success) throw new BankStatementDocumentError("La réservation documentaire est invalide.", 500);
   const reservation = parsedReservation.data;
-  if (reservation.state === "completed") return reservation;
+  if (reservation.state === "completed") return { published: true };
   if (reservation.state !== "reserved") {
     throw new BankStatementDocumentError("Cette correction documentaire nécessite une vérification administrative.", 409);
   }
 
-  const storage = createAdminClient().storage.from("bank-statements");
-  let info = await storage.info(reservation.storagePath);
-  if (info.error) {
-    const upload = await input.client.storage.from("bank-statements").upload(reservation.storagePath, input.bytes, {
-      contentType: "application/pdf",
-      metadata: { sha256 },
-      upsert: false,
-    });
-    if (upload.error) {
-      throw new BankStatementDocumentError("Le nouveau PDF n’a pas pu être téléversé. L’ancien document reste actif.", 500);
-    }
-    info = await storage.info(reservation.storagePath);
+  return { published: false, reservationId: reservation.operationId, storagePath: reservation.storagePath };
+}
+
+export async function publishValidatedBankStatementCorrection(input: CorrectionContext, operationId: string) {
+  const rpc = (input.client.rpc as unknown as CorrectionRpc).bind(input.client);
+  const response = await rpc("get_bank_statement_correction_upload", {
+    p_person: input.protectedPersonId, p_account: input.financialAccountId,
+    p_statement: input.statementId, p_operation: operationId,
+  });
+  const parsed = z.object({
+    state: z.enum(["reserved", "completed", "attention_required", "cancelled"]),
+    revision: z.int().nonnegative(), storagePath: z.string().min(1),
+    size: z.int().positive().max(MAX_BANK_STATEMENT_SIZE), sha256: z.string().regex(/^[0-9a-f]{64}$/),
+    expiresAt: z.iso.datetime({ offset: true }), activeRevision: z.int().positive(),
+  }).safeParse(response.data);
+  if (response.error || !parsed.success) throw new BankStatementDocumentError("La correction est inaccessible.", 409);
+  const reservation = parsed.data;
+  if (reservation.state === "completed") return { published: true, activeRevision: reservation.activeRevision };
+  if (reservation.state !== "reserved" || Date.parse(reservation.expiresAt) <= Date.now()) {
+    throw new BankStatementDocumentError("La réservation de la correction n’est plus active.", 409);
   }
-  if (info.error || !info.data) {
-    throw new BankStatementDocumentError("Le téléversement doit être vérifié avant la finalisation. Vous pouvez réessayer sans changer le fichier.", 500);
+  const admin = createAdminClient();
+  const storage = admin.storage.from("bank-statements");
+  const info = await storage.info(reservation.storagePath);
+  if (info.error || !info.data.id || !info.data.version || info.data.size !== reservation.size) {
+    throw new BankStatementDocumentError("Le PDF transféré est absent ou incomplet. L’ancien document reste actif.", 409);
   }
   const existing = await storage.download(reservation.storagePath);
   if (existing.error || !existing.data) {
@@ -191,12 +208,20 @@ export async function correctValidatedBankStatementDocument(input: {
   }
   const existingBytes = new Uint8Array(await existing.data.arrayBuffer());
   const existingHash = createHash("sha256").update(existingBytes).digest("hex");
-  if (existingBytes.byteLength !== input.bytes.byteLength || existingHash !== sha256) {
+  if (!detectPdf(existingBytes) || existingBytes.byteLength !== reservation.size || existingHash !== reservation.sha256) {
     throw new BankStatementDocumentError("Le fichier déjà réservé ne correspond pas à cette correction.", 409);
   }
 
+  const attest = (admin.rpc as unknown as CorrectionRpc).bind(admin);
+  const attestation = await attest("attest_bank_statement_correction_upload", {
+    p_operation: operationId, p_actor: input.actorId, p_revision: reservation.revision,
+    p_object: info.data.id, p_version: info.data.version, p_size: existingBytes.byteLength, p_sha256: existingHash,
+  });
+  if (attestation.error || attestation.data !== true) {
+    throw new BankStatementDocumentError("Le PDF vérifié ou la réservation a changé.", 409);
+  }
   const finalizationResponse = await input.client.rpc("finalize_bank_statement_document_correction", {
-    p_operation_id: reservation.operationId,
+    p_operation_id: operationId,
     p_expected_operation_revision: reservation.revision,
     p_storage_object_id: info.data.id,
     p_storage_object_version: info.data.version,
@@ -209,5 +234,5 @@ export async function correctValidatedBankStatementDocument(input: {
   }
   const finalization = finalizationSchema.safeParse(finalizationResponse.data);
   if (!finalization.success) throw new BankStatementDocumentError("La finalisation documentaire est invalide.", 500);
-  return finalization.data;
+  return { published: true, activeRevision: finalization.data.activeRevision };
 }

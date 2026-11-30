@@ -4,6 +4,7 @@ import test from "node:test";
 
 const source = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
 const service = source("./bank-statement-document-versioning.ts");
+const transport = source("./bank-statement-transport-client.ts");
 const component = source("./components/bank-statement-manager.tsx");
 const currentRoute = source("../../app/api/dossiers/[protectedPersonId]/comptes/[accountId]/releves/[statementId]/route.ts");
 const versionsRoute = source("../../app/api/dossiers/[protectedPersonId]/comptes/[accountId]/releves/[statementId]/versions/route.ts");
@@ -20,7 +21,7 @@ test("la correction exige un PDF, un motif, une confirmation et une révision", 
   assert.match(component, /name="reason" required minLength=\{3\}/);
   assert.match(component, /Je confirme que seul le PDF doit être corrigé/);
   assert.match(component, /expectedActiveRevision/);
-  assert.match(versionsRoute, /readPdf\(form, true\)/);
+  assert.match(versionsRoute, /correctionRequest\.safeParse\(await request\.json\(\)/);
   assert.match(versionsRoute, /reason: z\.string\(\)\.trim\(\)\.min\(3/);
 });
 test("les droits, le dossier archivé et le rapprochement validé sont contrôlés côté serveur", () => {
@@ -32,9 +33,11 @@ test("les droits, le dossier archivé et le rapprochement validé sont contrôl�
 });
 
 test("le téléversement est immuable, vérifié et relançable avec la même demande", () => {
-  assert.match(service, /upsert: false/);
+  assert.match(transport, /upsert: false/);
   assert.match(service, /clientRequestId/);
-  assert.match(service, /existingHash !== sha256/);
+  assert.match(service, /detectPdf\(existingBytes\)/);
+  assert.match(service, /existingHash !== reservation\.sha256/);
+  assert.match(service, /attest_bank_statement_correction_upload/);
   assert.match(service, /finalize_bank_statement_document_correction/);
   assert.doesNotMatch(service, /\.remove\(/);
   assert.match(migration, /correction\.requested_by = auth\.uid\(\)/);

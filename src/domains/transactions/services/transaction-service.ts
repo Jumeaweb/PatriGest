@@ -174,15 +174,20 @@ export async function getTransactionJournalPage(
 }
 
 export async function getTransaction(id: string) { const auth = await getAuthenticatedUser(); const { data } = await auth.supabase.from("transactions").select("*").eq("id", id).maybeSingle(); if (!data) return null; try { const { account } = await ownedAccount(data.financial_account_id); return { ...data, account }; } catch { return null; } }
+export async function prepareTransactionCreation(personId: string, input: TransactionInput) {
+  const { supabase, userId, account } = await ownedAccount(input.financialAccountId, personId);
+  if (isValuationAccount(account.account_type)) throw new Error("Les recettes et dépenses nécessitent un compte transactionnel.");
+  if (!validDate(account, input.transactionDate)) throw new Error("Date incompatible avec le compte.");
+  const classification = await resolveTransactionClassification({ supabase, userId, transactionType: input.transactionType, categoryId: input.categoryId, classificationPrecision: input.classificationPrecision, requirePrecision: true });
+  return { supabase, userId, classification };
+}
+
 export async function createTransaction(
   personId: string,
   input: TransactionInput,
   options: FinancialTransactionMutationOptions = {},
 ) {
-  const { supabase, userId, account } = await ownedAccount(input.financialAccountId, personId);
-  if (isValuationAccount(account.account_type)) throw new Error("Les recettes et dépenses nécessitent un compte transactionnel.");
-  if (!validDate(account, input.transactionDate)) throw new Error("Date incompatible avec le compte.");
-  const classification = await resolveTransactionClassification({ supabase, userId, transactionType: input.transactionType, categoryId: input.categoryId, classificationPrecision: input.classificationPrecision, requirePrecision: true });
+  const { supabase, classification } = await prepareTransactionCreation(personId, input);
   const requestId = z.uuid().parse(options.requestId ?? randomUUID());
   const { data, error } = await supabase.rpc("create_financial_transaction", {
     p_protected_person_id: personId,

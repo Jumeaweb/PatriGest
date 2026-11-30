@@ -102,20 +102,28 @@ select extensions.is((select count(distinct proof_reference) from public.proof_r
   where transaction_id=(select id from public.transactions where label='Conversions justificatif')),2::bigint,
   'les references A et B sont distinctes');
 
-insert into public.transaction_proof_documents(id,protected_person_id,transaction_id,
-  expense_reference_assignment_id,proof_reference,lifecycle_status,created_by)
-select '97000000-0000-4000-8800-000000000001','97000000-0000-4000-8100-000000000001',transaction.id,
-  assignment.id,assignment.proof_reference,'current','97000000-0000-4000-8000-000000000001'
-from public.transactions transaction join public.proof_reference_assignments assignment
-  on assignment.transaction_id=transaction.id and assignment.ended_at is null
-where transaction.label='Conversions justificatif';
-insert into public.transaction_proof_versions(id,proof_document_id,version_number,storage_path,path_kind,
-  lifecycle_state,availability_status,file_name,mime_type,file_size,created_by)
-values('97000000-0000-4000-8900-000000000001','97000000-0000-4000-8800-000000000001',1,
-  public.build_transaction_proof_version_path('97000000-0000-4000-8100-000000000001',
-    (select id from public.transactions where label='Conversions justificatif'),
-    '97000000-0000-4000-8800-000000000001','97000000-0000-4000-8900-000000000001'),
-  'versioned','current','missing','preuve-b.pdf','application/pdf',120,'97000000-0000-4000-8000-000000000001');
+create temporary table conversion_proof_reservation(payload jsonb not null) on commit drop;
+grant select, insert on conversion_proof_reservation to authenticated;
+set local role authenticated;
+insert into conversion_proof_reservation select public.reserve_transaction_proof_for_storage(
+  '97000000-0000-4000-8100-000000000001', (select id from public.transactions where label='Conversions justificatif'),
+  'create','97000000-0000-4000-8600-000000000010');
+reset role;
+insert into storage.objects(id,bucket_id,name,owner_id,metadata,version,user_metadata)
+select '97000000-0000-4000-8c00-000000000001','transaction-proofs',payload->>'storagePath',
+  '97000000-0000-4000-8000-000000000001','{"size":120,"mimetype":"application/pdf"}', 'object-v1',
+  jsonb_build_object('sha256',repeat('a',64)) from conversion_proof_reservation;
+select public.record_transaction_proof_upload_verification(
+  (payload->>'operationId')::uuid,'97000000-0000-4000-8000-000000000001',
+  (payload->>'operationRevision')::bigint,'97000000-0000-4000-8c00-000000000001', 'object-v1',
+  'application/pdf',120,repeat('a',64)) from conversion_proof_reservation;
+set local role authenticated;
+select public.finalize_transaction_proof_version((payload->>'operationId')::uuid,
+  (payload->>'operationRevision')::bigint,'preuve-b.pdf','application/pdf',120,repeat('a',64),
+  '97000000-0000-4000-8c00-000000000001') from conversion_proof_reservation;
+reset role;
+update public.transaction_proof_versions set availability_status='missing'
+where id=(select (payload->>'versionId')::uuid from conversion_proof_reservation);
 
 set local role authenticated;
 select set_config('request.jwt.claim.sub','97000000-0000-4000-8000-000000000001',true);
@@ -128,10 +136,11 @@ select extensions.is((public.correct_financial_transaction(
 reset role;
 select extensions.is((select count(*) from public.transaction_document_history),2::bigint,
   'les deux detachements sont conserves sans collision');
-select extensions.is((select count(distinct storage_path) from public.transaction_proof_versions),2::bigint,
+select extensions.is((select count(distinct storage_path) from public.transaction_proof_versions
+  where storage_path like 'protected-persons/97000000-0000-4000-8100-000000000001/%'),2::bigint,
   'les chemins physiques A et B sont distincts');
 select extensions.ok((select availability_status='missing' from public.transaction_proof_versions
-  where id='97000000-0000-4000-8900-000000000001'),
+  where id=(select (payload->>'versionId')::uuid from conversion_proof_reservation)),
   'un document historique manquant reste visible comme indisponible');
 
 set local role authenticated;
@@ -219,10 +228,6 @@ select extensions.is((select count(*) from public.transaction_proof_versions),0:
 reset role;
 insert into public.platform_administrators(user_id)
 values('97000000-0000-4000-8000-000000000003');
-insert into storage.objects(id,bucket_id,name,owner_id,metadata,version)
-select '97000000-0000-4000-8c00-000000000001','transaction-proofs',storage_path,
-  '97000000-0000-4000-8000-000000000001','{}'::jsonb,'version-test'
-from public.transaction_proof_versions where id='97000000-0000-4000-8900-000000000001';
 set local role authenticated;
 select set_config('request.jwt.claim.sub','97000000-0000-4000-8000-000000000003',true);
 select extensions.ok(not exists(
@@ -233,12 +238,15 @@ select extensions.ok(not exists(
 ),'une version historique cataloguee n est pas classee comme objet orphelin');
 
 reset role;
-select extensions.ok((select count(*)=2 from public.transaction_proof_versions),
+select extensions.ok((select count(*)=2 from public.transaction_proof_versions
+  where storage_path like 'protected-persons/97000000-0000-4000-8100-000000000001/%'),
   'l annulation ne purge aucun document historique');
 select extensions.is((select count(*) from public.proof_reference_assignments
   where transaction_id=(select id from public.transactions where label='Conversions justificatif')),4::bigint,
   'les episodes restent traces apres annulation');
-select extensions.ok((select count(*)=0 from public.transaction_proof_replacement_retirements),
+select extensions.ok(not exists(select 1 from public.transaction_proof_replacement_retirements retirement
+  join public.transaction_proof_documents document on document.id=retirement.proof_document_id
+  where document.protected_person_id='97000000-0000-4000-8100-000000000001'),
   'aucune suppression physique n est activee par ce lot');
 
 select * from extensions.finish();

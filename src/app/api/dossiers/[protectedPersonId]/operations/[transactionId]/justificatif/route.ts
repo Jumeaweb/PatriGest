@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prepareProofFile, ProofFileError } from "@/domains/transactions/services/transaction-proof-file";
 import { deleteTransactionProof, ProofServiceError, saveTransactionProof } from "@/domains/transactions/services/transaction-proof-service";
 import { getTransactionProofDescriptor, listTransactionProofHistory } from "@/domains/transactions/services/transaction-proof-read-service";
+import { transferTransactionProof } from "@/domains/transactions/services/transaction-proof-transport";
 import { managementReportContentDisposition } from "@/domains/management-reports/document-helpers";
 import { protectedStorageResponse } from "@/lib/supabase/protected-storage-response";
 
@@ -26,6 +27,10 @@ export async function GET(request: Request, { params }: RouteParams) {
 export async function POST(request: Request, { params }: RouteParams) {
   const { protectedPersonId, transactionId } = await params;
   try {
+    if (request.headers.get("content-type")?.split(";")[0] === "application/json") {
+      const body: unknown = await request.json().catch(() => null);
+      return NextResponse.json(await transferTransactionProof(protectedPersonId, transactionId, body));
+    }
     const formData = await request.formData();
     const proof = await prepareProofFile(formData.get("file"), false);
     if (!proof) throw new ProofFileError("Sélectionnez un fichier.");

@@ -4,11 +4,18 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Download, ExternalLink, FileClock, FilePenLine, FilePlus2, FileX2, History, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
+import { uploadDocument } from "@/lib/document-upload";
 import type { BankStatement } from "@/types/database";
+import { transferBankStatementPdf } from "../bank-statement-transport-client";
+import { MAX_BANK_STATEMENT_SIZE } from "../helpers";
 import type { BankReconciliationListState } from "../reconciliation-service";
 
 const date = (value: string) => new Intl.DateTimeFormat("fr-FR").format(new Date(`${value}T00:00:00Z`));
 const euro = (value: number) => new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" }).format(value);
+const bankStatementUpload = {
+  maxFileSize: MAX_BANK_STATEMENT_SIZE,
+  sizeError: "Le PDF du relevé ne doit pas dépasser 10 Mio.",
+};
 type ManagerProps = { personId: string; accountId: string; items: BankStatement[]; totalCount: number; reconciliations: BankReconciliationListState[]; canManage: boolean; durableOperationsEnabled: boolean };
 type StatementProps = { personId: string; accountId: string; item: BankStatement; reconciliation: BankReconciliationListState | null; canManage: boolean; durableOperationsEnabled: boolean };
 
@@ -66,6 +73,8 @@ type DocumentVersion = { versionId: string; versionNumber: number; originalFileN
 function DocumentCorrectionDialog({ endpoint, item, open, close }: { endpoint: string; item: BankStatement; open: boolean; close: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false), [loading, setLoading] = useState(true), [message, setMessage] = useState(""), [success, setSuccess] = useState(false), [revision, setRevision] = useState<number | null>(null), [confirmed, setConfirmed] = useState(false);
+  const [uploadPhase, setUploadPhase] = useState("");
+  const sending = useRef(false);
   const requestId = useRef(crypto.randomUUID());
   const fileInput = useRef<HTMLInputElement>(null);
   const formId = useId();
@@ -81,19 +90,22 @@ function DocumentCorrectionDialog({ endpoint, item, open, close }: { endpoint: s
   }, [endpoint, open]);
   function intentChanged() { requestId.current = crypto.randomUUID(); setConfirmed(false); setSuccess(false); }
   async function submit(form: FormData) {
-    if (revision === null || !confirmed) return;
+    if (revision === null || !confirmed || sending.current) return;
+    const file = form.get("file");
+    if (!(file instanceof File)) return;
+    sending.current = true;
     setBusy(true); setMessage("");
-    form.set("clientRequestId", requestId.current); form.set("expectedActiveRevision", String(revision));
     try {
-      const response = await fetch(`${endpoint}/versions`, { method: "POST", body: form });
-      const result = await response.json() as { message?: string };
-      if (!response.ok) throw new Error(result.message || "Impossible de corriger le document.");
+      await transferBankStatementPdf({
+        endpoint: `${endpoint}/versions`, file, requestId: requestId.current, onPhase: setUploadPhase,
+        correction: { reason: String(form.get("reason") ?? ""), expectedActiveRevision: revision },
+      });
       if (fileInput.current) fileInput.current.value = "";
-      requestId.current = crypto.randomUUID(); setSuccess(true); setMessage(result.message || "Le document a été corrigé."); router.refresh();
+      setSuccess(true); setMessage("Le document du relevé a été corrigé et l’ancienne version a été conservée."); router.refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Impossible de corriger le document."); }
-    finally { setBusy(false); }
+    finally { sending.current = false; setBusy(false); setUploadPhase(""); }
   }
-  return <AppConfirmDialog open={open} onClose={busy ? () => undefined : close} title="Corriger le document du relevé" description="Le rapprochement, ses soldes et ses opérations resteront inchangés. Le PDF actuel sera conservé dans l’historique." subject={date(item.statement_end_date)} requireExplicitClose={busy} actions={success ? <button className="button button-primary" type="button" onClick={close}>Fermer</button> : <button className="button button-primary" type="submit" form={formId} disabled={busy || loading || revision === null || !confirmed}>{busy ? "Correction…" : "Confirmer la correction"}</button>}><form id={formId} action={submit} className="space-y-3"><label><span className="auth-label">Nouveau PDF</span><input ref={fileInput} name="file" type="file" accept="application/pdf" required onChange={intentChanged} disabled={success} className="block max-w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold" /></label><label><span className="auth-label">Motif de la correction</span><textarea name="reason" required minLength={3} maxLength={1000} onChange={intentChanged} disabled={success} className="auth-input min-h-24" /></label><label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={success} className="mt-0.5" /><span>Je confirme que seul le PDF doit être corrigé et que l’ancienne version doit rester consultable.</span></label>{loading && <p role="status" className="text-xs text-[#64748B]">Préparation de la correction…</p>}{message && <p role={success ? "status" : "alert"} className={`rounded-lg px-3 py-2 text-xs ${success ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{message}</p>}</form></AppConfirmDialog>;
+  return <AppConfirmDialog open={open} onClose={busy ? () => undefined : close} title="Corriger le document du relevé" description="Le rapprochement, ses soldes et ses opérations resteront inchangés. Le PDF actuel sera conservé dans l’historique." subject={date(item.statement_end_date)} requireExplicitClose={busy} actions={success ? <button className="button button-primary" type="button" onClick={close}>Fermer</button> : <button className="button button-primary" type="submit" form={formId} disabled={busy || loading || revision === null || !confirmed}>{busy ? uploadPhase || "Correction…" : "Confirmer la correction"}</button>}><form id={formId} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }} className="space-y-3"><label><span className="auth-label">Nouveau PDF</span><input ref={fileInput} name="file" type="file" accept="application/pdf" required onChange={intentChanged} disabled={success || busy} className="block max-w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold" /></label><label><span className="auth-label">Motif de la correction</span><textarea name="reason" required minLength={3} maxLength={1000} onChange={intentChanged} disabled={success || busy} className="auth-input min-h-24" /></label><label className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><input type="checkbox" checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)} disabled={success || busy} className="mt-0.5" /><span>Je confirme que seul le PDF doit être corrigé et que l’ancienne version doit rester consultable.</span></label>{uploadPhase && <p role="status" className="sr-only">{uploadPhase}</p>}{loading && <p role="status" className="text-xs text-[#64748B]">Préparation de la correction…</p>}{message && <p role={success ? "status" : "alert"} className={`rounded-lg px-3 py-2 text-xs ${success ? "bg-emerald-50 text-emerald-800" : "bg-red-50 text-red-700"}`}>{message}</p>}</form></AppConfirmDialog>;
 }
 
 function DocumentHistoryDialog({ endpoint, open, close }: { endpoint: string; open: boolean; close: () => void }) {
@@ -112,11 +124,41 @@ function DocumentHistoryDialog({ endpoint, open, close }: { endpoint: string; op
 }
 
 function StatementDialog({ personId, accountId, item, open, close }: { personId: string; accountId: string; item?: BankStatement; open: boolean; close: () => void }) {
-  const router = useRouter(); const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const input = useRef<HTMLInputElement>(null); const clientRequestId = useRef<string | null>(null); const endpoint = item ? `/api/dossiers/${personId}/comptes/${accountId}/releves/${item.id}` : `/api/dossiers/${personId}/comptes/${accountId}/releves`;
+  const router = useRouter(); const [busy, setBusy] = useState(false), [message, setMessage] = useState(""); const input = useRef<HTMLInputElement>(null); const clientRequestId = useRef<string | null>(null);
+  const [phase, setPhase] = useState("");
+  const accountEndpoint = `/api/dossiers/${personId}/comptes/${accountId}/releves`;
+  const endpoint = item ? `${accountEndpoint}/${item.id}` : accountEndpoint;
   // The desktop row and mobile card are both mounted for each statement.
   const formId = useId();
-  async function submit(form: FormData) { setBusy(true); setMessage(""); if (!item) { clientRequestId.current ??= crypto.randomUUID(); form.set("clientRequestId", clientRequestId.current); } try { const response = await fetch(endpoint, { method: "POST", body: form }); const result = await response.json() as { message?: string }; if (!response.ok) throw new Error(result.message || "Impossible d’enregistrer le relevé."); if (input.current) input.current.value = ""; clientRequestId.current = null; close(); router.refresh(); } catch (error) { setMessage(error instanceof Error ? error.message : "Impossible d’enregistrer le relevé."); } finally { setBusy(false); } }
-  return <AppConfirmDialog open={open} onClose={close} title={item ? "Modifier le relevé" : "Ajouter un relevé"} description={item ? "Modifiez les informations ou choisissez un PDF pour ajouter ou remplacer le document." : "Renseignez le relevé et ajoutez éventuellement son PDF."} actions={<button className="button button-primary" type="submit" form={formId} disabled={busy}>{busy ? "Enregistrement…" : "Enregistrer"}</button>}><form id={formId} action={submit} className="grid gap-3 sm:grid-cols-2"><Field name="statementStartDate" label="Date de début (facultative)" type="date" value={item?.statement_start_date} /><Field name="statementEndDate" label="Date de fin" type="date" value={item?.statement_end_date} required /><Field name="statementBalance" label="Solde final (facultatif)" type="number" value={item?.statement_balance} /><Field name="note" label="Note (facultative)" value={item?.note} /><label className="sm:col-span-2"><span className="auth-label">Fichier PDF (facultatif)</span><input ref={input} className="block max-w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold" name="file" type="file" accept="application/pdf" /></label>{message && <p role="alert" className="sm:col-span-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{message}</p>}</form></AppConfirmDialog>;
+  async function submit(form: FormData) {
+    setBusy(true);
+    setMessage("");
+    setPhase("Enregistrement…");
+    clientRequestId.current ??= crypto.randomUUID();
+    const requestId = clientRequestId.current;
+    try {
+      const file = form.get("file");
+      if (file instanceof File && file.size > 0) {
+        await transferBankStatementPdf({ endpoint: `${accountEndpoint}/transport`, file, form, requestId,
+          statementId: item?.id, expectedUpdatedAt: item?.updated_at ?? null, onPhase: setPhase });
+      } else {
+        if (!item) form.set("clientRequestId", requestId);
+        await uploadDocument(endpoint, form, {
+          ...bankStatementUpload,
+          fallbackError: "Impossible d’enregistrer le relevé.",
+        });
+      }
+      if (input.current) input.current.value = "";
+      clientRequestId.current = null;
+      close();
+      router.refresh();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Impossible d’enregistrer le relevé.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <AppConfirmDialog open={open} onClose={close} title={item ? "Modifier le relevé" : "Ajouter un relevé"} description={item ? "Modifiez les informations ou choisissez un PDF pour ajouter ou remplacer le document." : "Renseignez le relevé et ajoutez éventuellement son PDF."} actions={<button className="button button-primary" type="submit" form={formId} disabled={busy}>{busy ? phase : "Enregistrer"}</button>}><form id={formId} onSubmit={(event) => { event.preventDefault(); void submit(new FormData(event.currentTarget)); }} onChange={() => { clientRequestId.current = null; }} className="grid gap-3 sm:grid-cols-2"><Field name="statementStartDate" label="Date de début (facultative)" type="date" value={item?.statement_start_date} /><Field name="statementEndDate" label="Date de fin" type="date" value={item?.statement_end_date} required /><Field name="statementBalance" label="Solde final (facultatif)" type="number" value={item?.statement_balance} /><Field name="note" label="Note (facultative)" value={item?.note} /><label className="sm:col-span-2"><span className="auth-label">Fichier PDF (facultatif)</span><input ref={input} className="block max-w-full text-xs file:mr-2 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-2 file:font-semibold" name="file" type="file" accept="application/pdf" /></label>{message && <p role="alert" className="sm:col-span-2 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">{message}</p>}</form></AppConfirmDialog>;
 }
 
 function DocumentDeleteDialog({ endpoint, item, open, close }: { endpoint: string; item: BankStatement; open: boolean; close: () => void }) {

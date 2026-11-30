@@ -25,6 +25,9 @@ test("chaque formulaire de relevé possède son propre bouton et son champ PDF",
   const { BankStatementManager } = loadComponent("./components/bank-statement-manager.tsx", {
     "next/navigation": { useRouter: () => ({ refresh() {} }) },
     "@/components/ui/app-confirm-dialog": dialog,
+    "@/lib/document-upload": loadComponent("../../lib/document-upload.ts"),
+    "../bank-statement-transport-client": {},
+    "../helpers": loadComponent("./helpers.ts"),
   });
   const items = [
     { id: "releve-a", statement_end_date: "2025-01-31", note: "Relevé A" },
@@ -47,6 +50,7 @@ test("chaque formulaire de relevé possède son propre bouton et son champ PDF",
     const targetId = markup.match(/<button\b[^>]*type="submit"[^>]*\sform="([^"]+)"/)?.[1];
     assert.ok(formId);
     assert.equal(targetId, formId);
+    assert.doesNotMatch(markup, /<form\b[^>]*\saction=/, "un échec ne déclenche pas la réinitialisation native des actions React");
     assert.match(markup, /<label[^>]*><span[^>]*>Fichier PDF \(facultatif\)<\/span><input(?=[^>]*name="file")(?=[^>]*type="file")[^>]*>/);
   }
 });

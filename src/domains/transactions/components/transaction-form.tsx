@@ -9,6 +9,7 @@ import { createTransactionAction, createTransferAction, updateTransactionAction 
 import { initialTransactionState } from "../state";
 import { isValuationAccount } from "@/domains/financial-accounts/utils/financial-account-utils";
 import { getEffectiveOfficialCategory, getPrecisionAfterCategoryChange } from "./transaction-classification-form";
+import { uploadReservedProof } from "../services/transaction-proof-transport-client";
 
 type Mode = "income" | "expense" | "transfer";
 
@@ -19,6 +20,9 @@ export function TransactionForm({ personId, accounts, categories, transaction, d
   const [categoryId, setCategoryId] = useState(initialCategoryId);
   const [classificationPrecision, setClassificationPrecision] = useState(transaction?.classification_precision ?? "");
   const [proofFile, setProofFile] = useState<File | null>(null);
+  const [uploadPhase, setUploadPhase] = useState("");
+  const [uploadError, setUploadError] = useState("");
+  const uploading = useRef(false);
   const proofInputRef = useRef<HTMLInputElement>(null);
   const [clientRequestId] = useState(() => crypto.randomUUID());
   const returnHref = returnTo ?? (defaultAccountId ? `/dossiers/${personId}/comptes/${defaultAccountId}/operations` : `/dossiers/${personId}/operations`);
@@ -44,8 +48,23 @@ export function TransactionForm({ personId, accounts, categories, transaction, d
   const precisionRequired = precisionVisible && (!transaction || categoryId !== initialCategoryId);
   const changeMode = (nextMode: Mode) => { if (nextMode === mode) return; setMode(nextMode); setCategoryId(""); setClassificationPrecision(""); setProofFile(null); if (proofInputRef.current) proofInputRef.current.value = ""; };
   const changeCategory = (nextCategoryId: string) => { setCategoryId(nextCategoryId); setClassificationPrecision(getPrecisionAfterCategoryChange(categories, nextCategoryId)); };
-  useEffect(() => { if (!transaction && mode !== "transfer" && state.status === "success" && !state.proofUploadFailed) { router.push(returnHref); router.refresh(); } }, [mode, returnHref, router, state.status, state.proofUploadFailed, transaction]);
-  if (state.proofUploadFailed) return <section className="rounded-xl border border-amber-200 bg-amber-50 p-4" role="status"><h2 className="font-bold text-amber-900">Dépense enregistrée</h2><p className="mt-2 text-sm text-amber-900">{state.message}</p><div className="mt-4 flex flex-wrap gap-2"><Link href={state.redirectTo ?? returnHref} className="button button-primary">Ajouter le justificatif à cette dépense</Link><Link href={returnHref} className="button button-secondary">Retour au journal</Link></div></section>;
+  useEffect(() => { if (!transaction && mode !== "transfer" && state.status === "success") { router.push(returnHref); router.refresh(); } }, [mode, returnHref, router, state.status, transaction]);
+
+  async function submitExpenseWithProof(file: File, formData: FormData) {
+    const fields = ["financialAccountId", "transactionDate", "transactionType", "label", "amount", "categoryId", "classificationPrecision", "proofReference", "comment"];
+    const intent = Object.fromEntries(fields.map((key) => [key, String(formData.get(key) ?? "")]));
+    uploading.current = true;
+    setUploadError("");
+    try {
+      await uploadReservedProof(`/api/dossiers/${personId}/operations/depense-avec-justificatif`, clientRequestId, file, setUploadPhase, intent);
+      router.push(returnHref);
+      router.refresh();
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : "Impossible de confirmer l’enregistrement de la dépense.");
+      uploading.current = false;
+      setUploadPhase("");
+    }
+  }
 
   const conversion = Boolean(transaction && mode !== transaction.transaction_type);
   const submit = (event: FormEvent<HTMLFormElement>) => {
@@ -54,8 +73,13 @@ export function TransactionForm({ personId, accounts, categories, transaction, d
       return;
     }
     event.preventDefault();
+    if (uploading.current || pending) return;
     const formData = new FormData(event.currentTarget);
-    if (!proofFile) formData.delete("proofFile");
+    formData.delete("proofFile");
+    if (!transaction && mode === "expense" && proofFile) {
+      void submitExpenseWithProof(proofFile, formData);
+      return;
+    }
     startTransition(() => formAction(formData));
   };
   return <form className="grid gap-3 sm:grid-cols-2" onSubmit={submit}>
@@ -86,7 +110,9 @@ export function TransactionForm({ personId, accounts, categories, transaction, d
       {transaction && <div className="sm:col-span-2"><label className="auth-label" htmlFor="reason">Motif de la correction *</label><textarea className="auth-input min-h-20 py-2" id="reason" name="reason" required minLength={3} maxLength={1000} aria-invalid={Boolean(state.fieldErrors?.reason?.length)} /><p className="mt-1.5 text-xs text-[#64748B]">Ce motif sera conservé dans l’historique de l’opération.</p><FieldError messages={state.fieldErrors?.reason} /></div>}
     </>}
     <div className="sm:col-span-2"><FormMessage state={state} /></div>
-    <div className="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end"><Link href={returnHref} className="button button-secondary">Retour</Link><div className="sm:min-w-40"><button className="auth-submit" type="submit" disabled={pending}>{pending ? "Enregistrement…" : transaction ? "Corriger l’opération" : mode === "transfer" ? "Créer le virement" : "Ajouter l’opération"}</button></div></div>
+    {uploadError && <p className="sm:col-span-2 text-sm text-red-700" role="alert">{uploadError}</p>}
+    {uploadPhase && <p className="sm:col-span-2 text-sm text-slate-600" role="status">{uploadPhase}</p>}
+    <div className="flex flex-col-reverse gap-2 sm:col-span-2 sm:flex-row sm:justify-end"><Link href={returnHref} className="button button-secondary">Retour</Link><div className="sm:min-w-40"><button className="auth-submit" type="submit" disabled={pending || Boolean(uploadPhase)}>{pending ? "Enregistrement…" : transaction ? "Corriger l’opération" : mode === "transfer" ? "Créer le virement" : "Ajouter l’opération"}</button></div></div>
   </form>;
 }
 

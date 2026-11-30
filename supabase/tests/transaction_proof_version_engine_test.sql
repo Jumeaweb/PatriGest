@@ -210,6 +210,26 @@ select extensions.throws_ok($$select public.finalize_transaction_proof_version(
   'Le fichier Storage ne correspond pas à la réservation.',
   'une empreinte incohérente refuse la finalisation');
 
+select extensions.throws_ok($$select public.finalize_transaction_proof_version(
+  (select (payload->>'operationId')::uuid from proof_engine_result limit 1),
+  (select (payload->>'operationRevision')::bigint from proof_engine_result limit 1),
+  'preuve.pdf','application/pdf',100,repeat('a',64),'99600000-0000-4000-8700-000000000001')$$,
+  'P4S04','Le justificatif ne possède pas de vérification serveur valide.',
+  'les métadonnées d’un envoi utilisateur ne constituent pas une preuve serveur');
+select extensions.ok(not has_function_privilege('authenticated',
+  'public.record_transaction_proof_upload_verification(uuid,uuid,bigint,uuid,text,text,bigint,text)','EXECUTE'),
+  'un utilisateur ne peut pas produire le constat du serveur');
+select extensions.ok(not has_table_privilege('authenticated','public.transaction_proof_upload_verifications','INSERT'),
+  'un utilisateur ne peut pas insérer une preuve directement');
+
+reset role;
+select extensions.ok(public.record_transaction_proof_upload_verification(
+  (select (payload->>'operationId')::uuid from proof_engine_result limit 1),
+  '99600000-0000-4000-8000-000000000001',
+  (select (payload->>'operationRevision')::bigint from proof_engine_result limit 1),
+  '99600000-0000-4000-8700-000000000001','object-v1','application/pdf',100,repeat('a',64)),
+  'la fixture privilégiée atteste la version Storage exacte');
+set local role authenticated;
 insert into proof_engine_result select public.finalize_transaction_proof_version(
   (select (payload->>'operationId')::uuid from proof_engine_result limit 1),
   (select (payload->>'operationRevision')::bigint from proof_engine_result limit 1),
@@ -267,6 +287,14 @@ select '99600000-0000-4000-8700-000000000002','transaction-proofs',payload->>'st
   '{"size":120,"mimetype":"application/pdf"}','object-v2',
   '{"sha256":"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"}'
 from proof_engine_result;
+reset role;
+select extensions.ok(public.record_transaction_proof_upload_verification(
+  (select (payload->>'operationId')::uuid from proof_engine_result),
+  '99600000-0000-4000-8000-000000000001',
+  (select (payload->>'operationRevision')::bigint from proof_engine_result),
+  '99600000-0000-4000-8700-000000000002','object-v2','application/pdf',120,repeat('c',64)),
+  'la fixture de remplacement est attestée sans modifier la première preuve');
+set local role authenticated;
 select public.finalize_transaction_proof_version(
   (select (payload->>'operationId')::uuid from proof_engine_result),
   (select (payload->>'operationRevision')::bigint from proof_engine_result),

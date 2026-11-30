@@ -10,6 +10,7 @@ import { groupOfficialCategories } from "@/domains/categories/official-category-
 import { formatCurrency, formatFinancialDate } from "@/domains/financial-accounts/utils/financial-account-utils";
 import { getEffectiveOfficialCategory, getPrecisionAfterCategoryChange } from "./transaction-classification-form";
 import { createSuccessiveTransactionAction } from "../successive-actions";
+import { uploadReservedProof } from "../services/transaction-proof-transport-client";
 import { hasUnsavedSuccessiveDraft, initialSuccessiveActionState, isSuccessiveAccountEligible, nextSuccessiveDraft, type CreatedSuccessiveTransaction, type SuccessiveDraft } from "../successive-entry";
 
 type Props = { personId: string; accounts: FinancialAccount[]; categories: Category[]; defaultAccountId?: string; returnHref: string };
@@ -95,24 +96,31 @@ function EntryForm({ personId, accounts, categories, draft, onDraftChange, onCre
 
 function CreatedStep({ personId, transaction, onNext, onFinishHref }: { personId: string; transaction: CreatedSuccessiveTransaction; onNext: () => void; onFinishHref: string }) {
   const [pending, setPending] = useState(false);
+  const [phase, setPhase] = useState("");
+  const [proofError, setProofError] = useState("");
   const [proofStatus, setProofStatus] = useState<"idle" | "success" | "error">("idle");
   const [proofRequestId, setProofRequestId] = useState(() => crypto.randomUUID());
   const inputRef = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending) return;
-    setPending(true); setProofStatus("idle");
+    if (sending.current) return;
+    const file = inputRef.current?.files?.[0];
+    if (!file) return;
+    sending.current = true;
+    setPending(true); setProofStatus("idle"); setProofError("");
     try {
-      const response = await fetch(`/api/dossiers/${personId}/operations/${transaction.id}/justificatif`, { method: "POST", body: new FormData(event.currentTarget) });
-      if (!response.ok) throw new Error("Justificatif non enregistré");
+      await uploadReservedProof(`/api/dossiers/${personId}/operations/${transaction.id}/justificatif`, proofRequestId, file, setPhase);
       if (inputRef.current) inputRef.current.value = "";
       setProofRequestId(crypto.randomUUID());
       setProofStatus("success");
-    } catch { setProofStatus("error"); }
-    finally { setPending(false); }
+    } catch (error) {
+      setProofError(error instanceof Error ? error.message : "Le justificatif n’a pas pu être ajouté.");
+      setProofStatus("error");
+    } finally { sending.current = false; setPending(false); setPhase(""); }
   }
   return <div role="status"><h2 className="text-lg font-bold text-green-800">Opération enregistrée</h2><p className="mt-2 text-sm">{transaction.transaction_type === "income" ? "Recette" : "Dépense"} · {transaction.label} · {formatCurrency(transaction.amount)}</p>
-    {transaction.transaction_type === "expense" && transaction.proof_reference && <section className="mt-4 rounded-lg border border-[#E2E8F0] p-3"><h3 className="font-semibold">Justificatif facultatif</h3><p className="mt-1 text-xs text-[#64748B]">Référence {transaction.proof_reference}</p>{proofStatus !== "success" && <form onSubmit={upload} className="mt-3 flex flex-wrap items-center gap-2"><input type="hidden" name="clientRequestId" value={proofRequestId} /><label htmlFor="successive-proof" className="sr-only">Fichier justificatif</label><input ref={inputRef} id="successive-proof" name="file" type="file" accept="application/pdf,image/jpeg,image/png" required /><button className="button button-secondary" type="submit" disabled={pending}>{pending ? "Envoi…" : proofStatus === "error" ? "Réessayer l’ajout" : "Ajouter un justificatif"}</button></form>}{proofStatus === "success" && <p className="mt-2 text-sm text-green-800">Justificatif enregistré.</p>}{proofStatus === "error" && <p role="alert" className="mt-2 text-sm text-red-700">Le justificatif n’a pas pu être ajouté. La dépense reste enregistrée ; réessayez ou continuez.</p>}</section>}
+    {transaction.transaction_type === "expense" && transaction.proof_reference && <section className="mt-4 rounded-lg border border-[#E2E8F0] p-3"><h3 className="font-semibold">Justificatif facultatif</h3><p className="mt-1 text-xs text-[#64748B]">Référence {transaction.proof_reference}</p>{proofStatus !== "success" && <form onSubmit={upload} className="mt-3 flex flex-wrap items-center gap-2"><label htmlFor="successive-proof" className="sr-only">Fichier justificatif</label><input ref={inputRef} id="successive-proof" name="file" disabled={pending} onChange={() => setProofRequestId(crypto.randomUUID())} type="file" accept="application/pdf,image/jpeg,image/png" required /><button className="button button-secondary" type="submit" disabled={pending}>{pending ? phase || "Envoi…" : proofStatus === "error" ? "Réessayer l’ajout" : "Ajouter un justificatif"}</button></form>}{proofStatus === "success" && <p className="mt-2 text-sm text-green-800">Justificatif enregistré.</p>}{proofStatus === "error" && <p role="alert" className="mt-2 text-sm text-red-700">{proofError} La dépense reste enregistrée ; réessayez ou continuez.</p>}</section>}
     <div className="mt-4 flex flex-wrap gap-2"><button className="button button-primary" type="button" onClick={onNext} disabled={pending}>Saisir la suivante</button><Link className="button button-secondary" href={onFinishHref} aria-disabled={pending} onClick={(event) => { if (pending) event.preventDefault(); }}>Terminer la saisie</Link></div>
   </div>;
 }

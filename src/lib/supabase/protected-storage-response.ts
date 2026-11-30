@@ -8,6 +8,12 @@ const noStore = {
   "Vercel-CDN-Cache-Control": "no-store",
 };
 
+function rangeExceedsObject(range: string, size: bigint) {
+  const [start, end] = range.slice("bytes=".length).split("-");
+  if (!start) return BigInt(end) === BigInt(0);
+  return BigInt(start) >= size || (end !== "" && BigInt(end) < BigInt(start));
+}
+
 export async function protectedStorageResponse(input: {
   request: Request;
   bucket: "transaction-proofs" | "management-reports" | "bank-statements";
@@ -30,21 +36,32 @@ export async function protectedStorageResponse(input: {
     return new Response(null, { status: 404, headers: noStore });
   }
   const path = segments.map(encodeURIComponent).join("/");
-  const upstream = await fetch(`${supabaseUrl}/storage/v1/object/authenticated/${input.bucket}/${path}`, {
+  const read = (requestedRange?: string) => fetch(`${supabaseUrl}/storage/v1/object/authenticated/${input.bucket}/${path}`, {
     headers: {
       Authorization: `Bearer ${serviceRoleKey}`,
       apikey: serviceRoleKey,
       "Accept-Encoding": "identity",
-      ...(range ? { Range: range } : {}),
+      ...(requestedRange ? { Range: requestedRange } : {}),
     },
     cache: "no-store",
     redirect: "error",
     signal: input.request.signal,
   }).catch(() => null);
+  const upstream = await read(range ?? undefined);
   if (!upstream) return new Response(null, { status: 503, headers: noStore });
   if (upstream.status === 416) {
-    const contentRange = upstream.headers.get("content-range");
+    let contentRange = upstream.headers.get("content-range");
     await upstream.body?.cancel();
+    if (!contentRange && range) {
+      // Some Storage versions omit the total on 416. Probe the same private
+      // representation and trust its byte-range response, not catalog metadata.
+      const probe = await read("bytes=0-0");
+      const total = /^bytes 0-0\/([1-9]\d{0,18})$/.exec(probe?.headers.get("content-range") ?? "")?.[1];
+      await probe?.body?.cancel();
+      if (probe?.status === 206 && total && rangeExceedsObject(range, BigInt(total))) {
+        contentRange = `bytes */${total}`;
+      }
+    }
     return new Response(null, { status: 416, headers: { ...noStore, ...(contentRange ? { "Content-Range": contentRange } : {}) } });
   }
   if (!upstream.ok || !upstream.body) {

@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import type { PreparedProofFile } from "./transaction-proof-file";
+import { verifyTransactionProofUpload } from "./transaction-proof-verification";
 import {
   reserveTransactionProofOperation,
   type TransactionProofOperationIntent,
@@ -19,12 +20,12 @@ const finalizationSchema = z.object({
   idempotent: z.boolean(),
 });
 
-async function finalizeTransactionProof(
+export async function finalizeTransactionProof(
   client: SupabaseClient<Database>,
   input: {
     operationId: string;
     operationRevision: number;
-    file: PreparedProofFile;
+    file: Pick<PreparedProofFile, "mimeType" | "size">;
     fileName: string;
     sha256: string;
     storageObjectId: string;
@@ -49,6 +50,7 @@ async function finalizeTransactionProof(
 
 export async function executeDurableTransactionProofOperation(input: {
   client: SupabaseClient<Database>;
+  actorId: string;
   personId: string;
   transactionId: string;
   intent: TransactionProofOperationIntent;
@@ -57,6 +59,7 @@ export async function executeDurableTransactionProofOperation(input: {
   clientRequestId: string;
 }) {
   let reservation = await reserveTransactionProofOperation(input.client, input);
+  if (reservation.state === "completed") return;
   const sha256 = createHash("sha256").update(input.file.bytes).digest("hex");
   const upload = await input.client.storage.from("transaction-proofs").upload(
     reservation.storagePath,
@@ -69,6 +72,10 @@ export async function executeDurableTransactionProofOperation(input: {
     storageObjectId = reservation.storageObjectId ?? null;
   }
   if (!storageObjectId) throw new Error("Le résultat du téléversement du justificatif est indéterminé.");
+  if (reservation.state === "completed") return;
+  await verifyTransactionProofUpload({ operationId: reservation.operationId, operationRevision: reservation.operationRevision,
+    actorId: input.actorId, storagePath: reservation.storagePath,
+    expected: { mime: input.file.mimeType, size: input.file.size, sha256 } });
   return finalizeTransactionProof(input.client, {
     operationId: reservation.operationId,
     operationRevision: reservation.operationRevision,

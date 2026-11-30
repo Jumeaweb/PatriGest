@@ -2,15 +2,26 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import {
   BankStatementDocumentError,
-  correctValidatedBankStatementDocument,
   getBankStatementDocumentHistory,
+  publishValidatedBankStatementCorrection,
+  reserveValidatedBankStatementCorrection,
 } from "@/domains/bank-statements/bank-statement-document-versioning";
 import { getBankReconciliation } from "@/domains/bank-statements/reconciliation-service";
-import { getBankStatementAccountContext, readPdf } from "@/domains/bank-statements/server";
+import { getBankStatementAccountContext } from "@/domains/bank-statements/server";
+import { MAX_BANK_STATEMENT_SIZE } from "@/domains/bank-statements/helpers";
 import { getBankStatement } from "@/domains/bank-statements/services";
 import { getAuthenticatedUser } from "@/domains/protected-persons/services/authenticated-user";
 
 type Params = { params: Promise<{ protectedPersonId: string; accountId: string; statementId: string }> };
+const correctionRequest = z.discriminatedUnion("phase", [
+  z.object({
+    phase: z.literal("reserve"), requestId: z.uuid(), expectedActiveRevision: z.int().positive(),
+    reason: z.string().trim().min(3, "Le motif doit contenir au moins 3 caractères.").max(1000),
+    fileName: z.string().trim().min(1).max(255), size: z.int().min(1).max(MAX_BANK_STATEMENT_SIZE),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  z.object({ phase: z.literal("publish"), reservationId: z.uuid() }),
+]);
 
 async function getContext(params: Params["params"]) {
   const ids = await params;
@@ -49,35 +60,24 @@ export async function POST(request: Request, { params }: Params) {
   if (!reconciliation || reconciliation.status !== "validated") {
     return NextResponse.json({ message: "Seul le document d’un rapprochement validé peut être corrigé ici." }, { status: 409 });
   }
-  const form = await request.formData();
-  const parsed = z.object({
-    reason: z.string().trim().min(3, "Le motif doit contenir au moins 3 caractères.").max(1000),
-    clientRequestId: z.uuid(),
-    expectedActiveRevision: z.coerce.number().int().nonnegative(),
-  }).safeParse({
-    reason: form.get("reason"),
-    clientRequestId: form.get("clientRequestId"),
-    expectedActiveRevision: form.get("expectedActiveRevision"),
-  });
+  const parsed = correctionRequest.safeParse(await request.json().catch(() => null));
   if (!parsed.success) {
     return NextResponse.json({ message: parsed.error.issues[0]?.message ?? "Vérifiez la correction saisie." }, { status: 400 });
   }
-  const pdf = await readPdf(form, true);
-  if ("error" in pdf) return NextResponse.json({ message: pdf.error }, { status: 400 });
   try {
-    const { supabase } = await getAuthenticatedUser();
-    const result = await correctValidatedBankStatementDocument({
+    const { supabase, userId } = await getAuthenticatedUser();
+    const context = {
       client: supabase,
+      actorId: userId,
       protectedPersonId: value.protectedPersonId,
       financialAccountId: value.accountId,
       statementId: value.statementId,
-      expectedActiveRevision: parsed.data.expectedActiveRevision,
-      clientRequestId: parsed.data.clientRequestId,
-      reason: parsed.data.reason,
-      fileName: pdf.file.name,
-      bytes: pdf.bytes,
-    });
-    return NextResponse.json({ message: "Le document du relevé a été corrigé et l’ancienne version a été conservée.", activeRevision: result.activeRevision });
+    };
+    const body = parsed.data;
+    const result = body.phase === "reserve"
+      ? await reserveValidatedBankStatementCorrection({ ...context, ...body, clientRequestId: body.requestId })
+      : await publishValidatedBankStatementCorrection(context, body.reservationId);
+    return NextResponse.json(result);
   } catch (error) {
     return failure(error);
   }
