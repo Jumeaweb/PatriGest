@@ -295,7 +295,7 @@ export type Database = {
         Insert: never; Update: never; Relationships: [];
       };
       transaction_proof_replacement_retirements: {
-        Row: { id: string; proof_document_id: string; superseded_version_id: string; replacement_version_id: string; operation_id: string; state: "pending_secure_deletion" | "completed" | "attention_required"; created_at: string; completed_at: string | null };
+        Row: { id: string; proof_document_id: string; superseded_version_id: string; replacement_version_id: string; operation_id: string; state: "pending_secure_deletion" | "completed" | "attention_required"; created_at: string; started_at: string | null; completed_at: string | null };
         Insert: never; Update: never; Relationships: [];
       };
       real_estate_properties: {
@@ -576,6 +576,7 @@ export type Database = {
       reserve_transaction_proof_version: { Args: { p_protected_person_id: string; p_transaction_id: string; p_intent: "create" | "replace"; p_client_request_id: string }; Returns: Json };
       reserve_transaction_proof_for_storage: { Args: { p_protected_person_id: string; p_transaction_id: string; p_intent: "create" | "replace"; p_client_request_id: string }; Returns: Json };
       finalize_transaction_proof_version: { Args: { p_operation_id: string; p_expected_operation_revision: number; p_file_name: string; p_mime_type: string; p_file_size: number; p_sha256: string; p_storage_object_id: string }; Returns: Json };
+      reconcile_transaction_proof_retirement: { Args: { p_protected_person_id: string; p_id: string; p_by_operation: boolean; p_confirm: boolean }; Returns: Json };
       finalize_management_report_draft_generation: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };
       resume_management_report_preparation: { Args: { p_report_id: string }; Returns: undefined };
       finalize_management_report: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };

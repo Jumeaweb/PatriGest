@@ -315,6 +315,89 @@ reset role;
 select extensions.is((select count(*) from storage.objects where id in (
   '99600000-0000-4000-8700-000000000001','99600000-0000-4000-8700-000000000002')),2::bigint,
   'le remplacement SQL ne supprime aucun objet physique');
+
+select extensions.ok(
+  not has_function_privilege('authenticated','public.reconcile_transaction_proof_retirement(uuid,uuid,boolean,boolean)','EXECUTE')
+  and not has_function_privilege('anon','public.reconcile_transaction_proof_retirement(uuid,uuid,boolean,boolean)','EXECUTE')
+  and has_function_privilege('service_role','public.reconcile_transaction_proof_retirement(uuid,uuid,boolean,boolean)','EXECUTE'),
+  'seul le serveur peut ouvrir ou confirmer un retrait');
+create temporary table retirement_fixture as
+select r.id, r.operation_id, v.id as version_id, v.storage_path
+from public.transaction_proof_replacement_retirements r
+join public.transaction_proof_versions v on v.id = r.superseded_version_id
+where v.storage_object_id = '99600000-0000-4000-8700-000000000001';
+select extensions.throws_ok($$select public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000002', (select id from retirement_fixture), false, false)$$,
+  'P4S05','Fiche de retrait introuvable.','une fiche d’un autre dossier est refusée');
+select extensions.throws_ok($$update public.transaction_documents
+  set proof_version_id = (select version_id from retirement_fixture)
+  where transaction_id = '99600000-0000-4000-8400-000000000001'$$,
+  'P4S05','Cette version de justificatif est en retrait.','une nouvelle référence au fichier retiré est bloquée');
+
+savepoint retirement_referenced;
+update public.transaction_proof_versions set lifecycle_state = 'historical' where id = (select version_id from retirement_fixture);
+delete from public.transaction_documents where transaction_id = '99600000-0000-4000-8400-000000000001';
+insert into public.transaction_documents(transaction_id,storage_path,file_name,mime_type,file_size,proof_document_id,proof_version_id)
+select '99600000-0000-4000-8400-000000000001',v.storage_path,v.file_name,v.mime_type,v.file_size,v.proof_document_id,v.id
+from public.transaction_proof_versions v join retirement_fixture f on f.version_id=v.id;
+update public.transaction_proof_versions set lifecycle_state = 'superseded_pending_deletion' where id = (select version_id from retirement_fixture);
+select extensions.throws_ok($$select public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, false)$$,
+  'P4S05','Cette version doit être conservée ou son retrait est incohérent.','une référence préexistante protège le fichier');
+rollback to retirement_referenced;
+
+savepoint retirement_mismatch;
+update public.transaction_proof_versions set storage_object_version = 'different-version'
+  where id = (select version_id from retirement_fixture);
+select extensions.throws_ok($$select public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, false)$$,
+  'P4S04','L’identité Storage de la version a changé.','une version Storage différente bloque le retrait');
+rollback to retirement_mismatch;
+
+select extensions.is(public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select operation_id from retirement_fixture), true, false)->>'state',
+  'ready','le remplacement ouvre le retrait de sa version précédente');
+select extensions.ok((select started_at is not null and completed_at is null
+  from public.transaction_proof_replacement_retirements where id = (select id from retirement_fixture)),
+  'le début est conservé sans annoncer une suppression');
+select extensions.throws_ok($$select public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, true)$$,
+  'P4S04','Le retrait Storage ne peut pas être confirmé.','la confirmation prématurée est refusée');
+
+savepoint retirement_interrupted;
+-- Une fixture sans objet reproduit le catalogue après une suppression Storage réussie.
+insert into public.transaction_proof_versions(id,proof_document_id,version_number,storage_path,path_kind,lifecycle_state,
+  file_name,mime_type,file_size,storage_object_id,storage_object_version,replacement_operation_id)
+select '99600000-0000-4000-8900-000000000060',v.proof_document_id,99,'protected-persons/' || d.protected_person_id ||
+  '/transactions/' || d.transaction_id || '/proofs/' || d.id || '/versions/99600000-0000-4000-8900-000000000060',
+  'versioned','superseded_pending_deletion',v.file_name,v.mime_type,v.file_size,gen_random_uuid(),'fixture-absent',r.operation_id
+from public.transaction_proof_versions v
+join public.transaction_proof_documents d on d.id=v.proof_document_id
+join retirement_fixture f on f.version_id=v.id
+join public.transaction_proof_replacement_retirements r on r.id=f.id;
+-- Décaler le numéro de la version de remplacement dans cette seule fixture.
+update public.transaction_proof_versions set version_number=100 where id=(select replacement_version_id
+  from public.transaction_proof_replacement_retirements where id=(select id from retirement_fixture));
+update public.transaction_proof_replacement_retirements
+  set superseded_version_id='99600000-0000-4000-8900-000000000060' where id=(select id from retirement_fixture);
+select extensions.is(public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, false)->>'state',
+  'absent','la reprise reconnaît un retrait commencé dont l’objet est absent');
+select extensions.is(public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, true)->>'state',
+  'completed','la reprise clôture la fiche');
+create temporary table retirement_completion as
+select completed_at from public.transaction_proof_replacement_retirements where id=(select id from retirement_fixture);
+select extensions.is(public.reconcile_transaction_proof_retirement(
+  '99600000-0000-4000-8100-000000000001', (select id from retirement_fixture), false, false)->>'state',
+  'completed','le rejeu SQL renvoie le résultat acquis');
+select extensions.ok((select r.started_at is not null and r.completed_at=t.completed_at
+  and v.lifecycle_state='deleted' and v.availability_status='missing'
+  from public.transaction_proof_replacement_retirements r
+  join public.transaction_proof_versions v on v.id=r.superseded_version_id
+  cross join retirement_completion t where r.id=(select id from retirement_fixture)),
+  'le rejeu préserve la version et les dates de traçabilité');
+rollback to retirement_interrupted;
 set local role authenticated;
 select extensions.is((select count(distinct storage_path) from public.transaction_proof_versions
   where proof_document_id=(select proof_document_id from public.transaction_documents
