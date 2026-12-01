@@ -577,6 +577,10 @@ export type Database = {
       reserve_transaction_proof_for_storage: { Args: { p_protected_person_id: string; p_transaction_id: string; p_intent: "create" | "replace"; p_client_request_id: string }; Returns: Json };
       finalize_transaction_proof_version: { Args: { p_operation_id: string; p_expected_operation_revision: number; p_file_name: string; p_mime_type: string; p_file_size: number; p_sha256: string; p_storage_object_id: string }; Returns: Json };
       reconcile_transaction_proof_retirement: { Args: { p_protected_person_id: string; p_id: string; p_by_operation: boolean; p_confirm: boolean }; Returns: Json };
+      get_test_checkout_offer: { Args: { p_owner: string; p_account: string }; Returns: Json };
+      reserve_test_checkout: { Args: { p_owner: string; p_account: string; p_cycle: string; p_version: string; p_origin: string; p_conversion: boolean; p_customer?: string }; Returns: Json };
+      get_test_checkout_attempt: { Args: { p_owner: string; p_account: string; p_attempt: string }; Returns: Json };
+      record_test_checkout_session: { Args: { p_owner: string; p_account: string; p_attempt: string; p_session: string | null; p_state: string }; Returns: boolean };
       finalize_management_report_draft_generation: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };
       resume_management_report_preparation: { Args: { p_report_id: string }; Returns: undefined };
       finalize_management_report: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };

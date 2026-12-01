@@ -4,13 +4,35 @@ import { PRICING_PLANS } from "@/lib/pricing";
 import type { AccountDossierCapacityResult } from "../account-dossier-capacity";
 import { AccountDossierCapacity } from "./account-dossier-capacity";
 import type { AccountTrialState } from "@/domains/trials/trial-state";
+import { checkoutMessages, type CheckoutOffer, type CheckoutReturnStatus } from "@/domains/subscriptions/checkout";
+import { AccountCheckoutForm } from "./account-checkout-form";
 
-export function AccountSubscriptionView({ dossierCapacity, trialState }: { dossierCapacity: AccountDossierCapacityResult | null; trialState: AccountTrialState }) {
-  return <AccountServicePanel icon={CreditCard} title="Abonnement" description="Les abonnements PatriGest ne sont pas encore disponibles.">
+const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
+  open: "La session Stripe est toujours ouverte. Vous pouvez la reprendre avec la même périodicité.",
+  abandoned: "Vous avez quitté Stripe. Sélectionnez la même périodicité pour reprendre, ou relancez la demande si la session a expiré.",
+  pending: "Votre retour de Stripe a été reçu. La vérification du paiement et des droits reste en attente.",
+  setup_pending: "La saisie du moyen de paiement est terminée dans Stripe. La planification du premier prélèvement reste en attente. Votre essai continue.",
+  invalid: "Cette tentative Stripe est introuvable pour votre compte.",
+  unavailable: "Impossible de vérifier l’état de cette tentative Stripe pour le moment.",
+};
+
+export function AccountSubscriptionView({ dossierCapacity, trialState, checkout }: {
+  dossierCapacity: AccountDossierCapacityResult | null;
+  trialState: AccountTrialState;
+  checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null } | null;
+}) {
+  const offer = checkout?.offer;
+  return <AccountServicePanel icon={CreditCard} title="Abonnement" description={checkout
+    ? "Souscription Essentiel en environnement Stripe de test."
+    : "Les abonnements PatriGest ne sont pas encore disponibles."}>
     <AccountTrialNotice trialState={trialState} />
     <AvailabilityNotice>{trialState.state === "subscribed"
       ? "Un abonnement actif couvre actuellement votre accès. Aucun détail de paiement ou de renouvellement non vérifié n’est affiché."
-      : "Votre compte ne dispose actuellement d’aucun forfait attribué. Aucune date de renouvellement, capacité souscrite ou information de paiement n’est affichée."}</AvailabilityNotice>
+      : (offer?.status === "ready" && offer.conversion) || offer?.status === "trial_assignment"
+        ? "Votre attribution administrative gratuite est actuellement en vigueur."
+        : "Aucun abonnement commercial confirmé n’est actuellement affiché pour ce compte."}</AvailabilityNotice>
+    {checkout?.returned && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages[checkout.returned]}</p>}
+    {offer && offer.status !== "ready" && <p role="status" className="mt-3 text-sm text-slate-700">{checkoutMessages[offer.status]}</p>}
     {dossierCapacity && <AccountDossierCapacity result={dossierCapacity} />}
     <div className="mt-5 grid gap-3 lg:grid-cols-3">
       {PRICING_PLANS.map((plan) => {
@@ -23,6 +45,7 @@ export function AccountSubscriptionView({ dossierCapacity, trialState }: { dossi
           <p className="mt-2 text-xl font-bold">{plan.monthlyPrice} €<span className="text-xs font-semibold text-[#64748B]">/mois</span></p>
           <p className={`mt-1 text-sm font-semibold ${unavailable ? "text-slate-500" : "text-brand-accent"}`}>ou {plan.annualPrice} €/an</p>
           <p className="mt-3 text-xs leading-5 text-[#64748B]">2 dossiers actifs inclus.</p>
+          {plan.id === "essential" && offer?.status === "ready" && <AccountCheckoutForm offer={offer} />}
           {unavailable && <p className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">Cette formule sera proposée ultérieurement.</p>}
         </article>;
       })}
