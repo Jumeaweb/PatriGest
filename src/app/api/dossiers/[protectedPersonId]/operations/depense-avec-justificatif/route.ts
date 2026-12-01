@@ -24,6 +24,7 @@ const draftSchema = fileSchema.extend({
   intent: z.record(z.string(), z.unknown()),
 });
 const failed = (message: string, status: number) => NextResponse.json({ message }, { status });
+const futureDateMessage = "La date d’une opération réelle ne peut pas être future.";
 type Rpc = (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string; message?: string } | null }>;
 
 async function normalizedIntent(personId: string, input: TransactionInput) {
@@ -52,6 +53,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
     const rpc = (supabase.rpc as unknown as Rpc).bind(supabase);
     if (body.phase === "reserve") {
       if (body.intent.transactionType !== "expense") return failed("Sélectionnez une dépense.", 400);
+      // Use the same UTC day as PostgreSQL's current_date on the Supabase project.
+      if (body.intent.transactionDate > new Date().toISOString().slice(0, 10)) {
+        return failed(futureDateMessage, 400);
+      }
       const intent = await normalizedIntent(personId, body.intent);
       const { data, error } = await rpc("reserve_expense_proof_upload", {
         p_person: personId, p_request: body.requestId, p_intent: intent,
@@ -84,6 +89,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ pro
       if (attestation.error || attestation.data !== true) return failed("Le justificatif n’a pas pu être vérifié.", 409);
     }
     const publication = await rpc("publish_expense_proof_upload", target);
+    if (publication.error?.code === "22007") return failed(futureDateMessage, 400);
     if (publication.error?.message?.toLocaleLowerCase("fr-FR").includes("exercice clôturé")) {
       return failed("Impossible d’ajouter une opération dans un exercice clôturé.", 409);
     }
