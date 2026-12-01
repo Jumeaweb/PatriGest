@@ -10,6 +10,23 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.4",
+    date: "2026-12-01",
+    title: "Sécurisation documentaire et préparation des abonnements",
+    summary: "Cette version améliore la gestion des documents, la fiabilité des enregistrements et la sécurité des accès. Elle prépare également l’arrivée des futurs abonnements PatriGest. Le paiement en ligne et la gestion automatique des échéances ne sont pas encore activés.",
+    changes: [
+      "Dépôt et remplacement des relevés bancaires et des justificatifs PDF jusqu’à 10 Mio, sur ordinateur et mobile.",
+      "Création d’une dépense et ajout de son justificatif en une seule opération.",
+      "Prévention des doublons lors d’une nouvelle tentative d’enregistrement.",
+      "Contrôle des dates de dépenses avant le transfert des justificatifs.",
+      "Conservation de l’historique des relevés bancaires rapprochés lors de la correction de leur PDF.",
+      "Retrait sécurisé et traçable des anciennes versions de justificatifs éligibles.",
+      "Renforcement de la protection des documents et du respect des droits d’accès aux dossiers.",
+      "Mise en place des fondations techniques nécessaires aux futurs abonnements.",
+      "Préparation de la gestion des droits d’accès, des périodes d’essai et des échéances.",
+    ],
+  },
+  {
     version: "0.9.3",
     date: "2026-11-24",
     title:
