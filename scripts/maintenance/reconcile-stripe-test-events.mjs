@@ -21,7 +21,7 @@ async function main() {
     for (const id of ids) {
       const event = await stripe.events.retrieve(id);
       if (event.id !== id) throw new Error("EVENT_MISMATCH");
-      const record = stripeEventRecord(event, account, true);
+      const record = stripeEventRecord(event, account);
       if (!record || !await enqueueStripeTestEvent(admin, account, record)) throw new Error("EVENT_OUT_OF_SCOPE");
       const claimed = await processStripeTestEvent(admin, stripe, account, id);
       console.log(claimed ? "Événement traité par le worker. Vérifiez son état dans le registre."

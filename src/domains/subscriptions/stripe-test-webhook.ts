@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 
 export const stripeApiVersion = "2026-11-18.endive";
+const allowedSnapshotVersions = new Set(["2026-10-28.endive", "2026-11-18.endive"]);
+
 export const stripeTestEvents = {
   "checkout.session.completed": "checkout",
   "checkout.session.expired": "checkout",
@@ -70,10 +72,12 @@ function providerId(value: unknown): string | null {
   return null;
 }
 
-export function stripeEventRecord(event: Stripe.Event, account: string, historical = false): EventRecord | null {
+export function stripeEventRecord(event: Stripe.Event, account: string): EventRecord | null {
   if (event.livemode !== false || (event.account && event.account !== account)
-    || (event.context && event.context !== account)
-    || (!historical && event.api_version !== stripeApiVersion)) throw new Error("CONTEXT_REJECTED");
+    || (event.context && event.context !== account)) throw new Error("CONTEXT_REJECTED");
+  if (typeof event.api_version !== "string" || !allowedSnapshotVersions.has(event.api_version)) {
+    throw new Error("SNAPSHOT_VERSION_REJECTED");
+  }
   const type = eventType.safeParse(event.type);
   if (!type.success) return null;
   const object = z.object({ id: objectId, customer: z.unknown().optional() }).parse(event.data.object);
