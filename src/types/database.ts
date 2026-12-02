@@ -581,6 +581,10 @@ export type Database = {
       reserve_test_checkout: { Args: { p_owner: string; p_account: string; p_cycle: string; p_version: string; p_origin: string; p_conversion: boolean; p_customer?: string }; Returns: Json };
       get_test_checkout_attempt: { Args: { p_owner: string; p_account: string; p_attempt: string }; Returns: Json };
       record_test_checkout_session: { Args: { p_owner: string; p_account: string; p_attempt: string; p_session: string | null; p_state: string }; Returns: boolean };
+      receive_test_stripe_event: { Args: { p_account: string; p_event: string; p_type: string; p_object: string; p_customer: string; p_created: string }; Returns: boolean };
+      claim_test_stripe_event: { Args: { p_account: string; p_event?: string }; Returns: Json };
+      finish_test_stripe_event: { Args: { p_account: string; p_event: string; p_lease: string; p_outcome: string; p_code: string;
+        p_attempt?: string; p_session?: string; p_session_status?: string; p_setup?: string; p_setup_status?: string; p_mode?: string }; Returns: boolean };
       finalize_management_report_draft_generation: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };
       resume_management_report_preparation: { Args: { p_report_id: string }; Returns: undefined };
       finalize_management_report: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };

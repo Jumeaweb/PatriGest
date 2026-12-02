@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { getSupabaseConfig } from "./config";
 import {
   isProtectedApplicationRoute,
+  isStripeWebhookPost,
   isSuspendedApplicationRoute,
   requiresApplicationAccess,
   requiresBusinessRedirectForAdministrator,
@@ -10,6 +11,9 @@ import {
 import type { Database } from "@/types/database";
 
 export async function updateSession(request: NextRequest) {
+  if (isStripeWebhookPost(request.nextUrl.pathname, request.method)) {
+    return NextResponse.next({ request });
+  }
   let response = NextResponse.next({ request });
   const { supabaseUrl, supabaseAnonKey } = getSupabaseConfig();
 

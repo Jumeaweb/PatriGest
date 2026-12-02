@@ -1,0 +1,28 @@
+import { after } from "next/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  enqueueStripeTestEvent, processStripeTestEvent, receiveStripeTestWebhook, stripeTestWebhookConfig, testStripeClient,
+} from "@/domains/subscriptions/stripe-test-webhook";
+
+export const runtime = "nodejs";
+export const maxDuration = 45;
+
+export async function POST(request: Request) {
+  const config = stripeTestWebhookConfig();
+  const signatureSecret = process.env.STRIPE_TEST_WEBHOOK_SECRET;
+  if (!config || !signatureSecret || !/^whsec_[A-Za-z0-9_-]+$/.test(signatureSecret)) {
+    return new Response(null, { status: 503 });
+  }
+  const stripe = testStripeClient(config.key);
+  return receiveStripeTestWebhook(request, {
+    stripe, account: config.account, signatureSecret,
+    enqueue: (event) => enqueueStripeTestEvent(createAdminClient(), config.account, event),
+    schedule: (id) => after(async () => {
+      try {
+        await processStripeTestEvent(createAdminClient(), stripe, config.account, id);
+      } catch {
+        console.warn("STRIPE_TEST_WEBHOOK_WORK_PENDING");
+      }
+    }),
+  });
+}

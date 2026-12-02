@@ -10,6 +10,10 @@ const PRIVATE_ROUTE_PREFIXES = [
 
 const PUBLIC_RELEASE_HISTORY_PATH = "/historique-versions";
 
+export function isStripeWebhookPost(pathname: string, method: string) {
+  return pathname === "/api/stripe/webhook" && method === "POST";
+}
+
 export function isProtectedApplicationRoute(pathname: string) {
   return PRIVATE_ROUTE_PREFIXES.some((path) => pathname.startsWith(path));
 }
