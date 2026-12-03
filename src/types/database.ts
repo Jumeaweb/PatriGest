@@ -473,6 +473,45 @@ export type Database = {
       is_platform_admin: { Args: Record<string, never>; Returns: boolean };
       is_application_user_active: { Args: Record<string, never>; Returns: boolean };
       current_commercial_access_restricted: { Args: Record<string, never>; Returns: boolean | null };
+      get_current_subscription_lifecycle: { Args: Record<string, never>; Returns: Json };
+      claim_subscription_lifecycle_notifications: { Args: Record<string, never>; Returns: Json };
+      finish_subscription_lifecycle_notification: {
+        Args: { p_id: string; p_lease: string; p_sent: boolean };
+        Returns: boolean;
+      };
+      list_test_payment_incidents: { Args: Record<string, never>; Returns: Json };
+      reserve_lifecycle_erasure_review: { Args: { p_job: string }; Returns: Json };
+      finish_lifecycle_erasure_review: { Args: { p_job: string; p_lease: string }; Returns: boolean };
+      lifecycle_erasure_recipient: { Args: { p_job: string; p_review_lease: string }; Returns: string | null };
+      seal_lifecycle_erasure: {
+        Args: { p_job: string; p_review_lease: string; p_stripe_subjects: Json;
+          p_expected_email: string | null; p_confirmation_ciphertext: string | null };
+        Returns: boolean;
+      };
+      claim_sealed_lifecycle_erasure: { Args: { p_job: string }; Returns: Json };
+      list_sealed_lifecycle_erasure_objects: {
+        Args: { p_job: string; p_token: string }; Returns: { bucket: string; path: string }[];
+      };
+      lifecycle_erasure_auth_target: { Args: { p_job: string; p_token: string }; Returns: string | null };
+      complete_lifecycle_erasure: { Args: { p_job: string; p_token: string }; Returns: string | null };
+      release_sealed_lifecycle_erasure: {
+        Args: { p_job: string; p_token: string; p_confirmation_sent: boolean }; Returns: boolean;
+      };
+      clear_expired_lifecycle_confirmation: { Args: Record<string, never>; Returns: undefined };
+      list_lifecycle_erasure_storage: {
+        Args: { p_job: string; p_lease: string; p_after?: string };
+        Returns: { object_id: string; bucket: string; path: string; version: string | null }[];
+      };
+      record_test_payment_incident: {
+        Args: { p_account: string; p_event: string; p_lease: string; p_intent: string; p_kind: string;
+          p_status: string; p_refunded: number; p_captured: number };
+        Returns: string;
+      };
+      decide_test_payment_incident: {
+        Args: { p_review: string; p_actor: string; p_disposition: string; p_reason: string; p_account: string;
+          p_object: string; p_intent: string; p_kind: string; p_status: string; p_refunded: number; p_captured: number };
+        Returns: boolean;
+      };
       get_owned_dossier_quota_gate: {
         Args: Record<string, never>;
         Returns: {

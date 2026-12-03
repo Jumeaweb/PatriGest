@@ -74,7 +74,7 @@ test("refuse signature incorrecte, corps altéré, live, contexte et version inc
   }
 });
 
-test("les 25 événements des deux versions transmettent les références des six familles", async () => {
+test("les 29 événements des deux versions transmettent les références des huit familles", async () => {
   const paymentMethod = { id: "pm_fixture", customer, livemode: false, type: "card" };
   const objects = {
     checkout: session,
@@ -83,8 +83,10 @@ test("les 25 événements des deux versions transmettent les références des si
     subscription: { id: "sub_fixture", customer, livemode: false, status: "active" },
     schedule: { id: "sub_sched_fixture", customer, livemode: false, status: "active" },
     invoice: { id: "in_fixture", customer, livemode: false, status: "paid" },
+    charge: { id: "ch_fixture", customer, livemode: false },
+    dispute: { id: "du_fixture", customer, livemode: false },
   };
-  assert.equal(Object.keys(stripeTestEvents).length, 25);
+  assert.equal(Object.keys(stripeTestEvents).length, 29);
   assert.equal(stripeApiVersion, "2026-11-18.endive");
   for (const api_version of snapshotVersions) {
     for (const [type, family] of Object.entries(stripeTestEvents)) {

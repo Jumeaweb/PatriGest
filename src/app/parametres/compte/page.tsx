@@ -20,6 +20,8 @@ import { getCheckoutPanel } from "@/domains/subscriptions/checkout-service";
 import { getBillingAccount, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
 import { getOwnedDossierCapacity, getOwnedDossierQuotaGate } from "@/domains/subscriptions/services";
 import { getCurrentAccountTrialState } from "@/domains/trials/services";
+import { getSubscriptionLifecycle } from "@/domains/subscriptions/subscription-lifecycle-service";
+import { SubscriptionLifecycleNotice } from "@/domains/account/components/subscription-lifecycle-notice";
 import { isAccountTrialRestricted } from "@/domains/trials/trial-state";
 
 export const metadata: Metadata = { title: "Mon compte" };
@@ -36,16 +38,19 @@ export default async function AccountPage({
   const requested = getAccountView(query.vue);
   const current = trialRestricted && requested !== "invoices" && requested !== "cancellation" ? "subscription" : requested;
   const currentProfileView = isAccountProfileView(current) ? current : null;
-  const [account, accessContext, checkout, billing, invoices] = await Promise.all([
+  const [account, accessContext, checkout, billing, invoices, lifecycle] = await Promise.all([
     getAccountData(),
     current === "subscription" ? getPrivateAccessContext() : Promise.resolve(null),
     current === "subscription" ? getCheckoutPanel(query) : Promise.resolve(null),
     current === "subscription" || current === "cancellation" ? getBillingAccount() : Promise.resolve(null),
     current === "invoices" ? getBillingInvoices() : Promise.resolve(null),
+    getSubscriptionLifecycle(),
   ]);
   let dossierCapacity: AccountDossierCapacityResult | null = null;
   const quota = accessContext?.canCreateDossier ? await getOwnedDossierQuotaGate() : null;
   const commercialAccessSuspended = quota?.block_reason === "account_suspended";
+  const lifecycleSuspensionShown = lifecycle !== null && "state" in lifecycle
+    && ["trial_suspended", "retention", "purge_eligible", "purge_irreversible"].includes(lifecycle.state);
 
   if (accessContext && shouldLoadOwnedDossierCapacity(accessContext) && !commercialAccessSuspended) {
     try {
@@ -65,6 +70,7 @@ export default async function AccountPage({
           <p className="mt-1 text-sm text-[#64748B]">Gérez votre profil, votre abonnement, vos factures et vos données personnelles.</p>
         </header>
 
+        <SubscriptionLifecycleNotice lifecycle={lifecycle} onSubscriptionPage={current === "subscription"} />
         <AccountNavigation current={current} subscriptionOnly={trialRestricted} />
         {currentProfileView && <AccountProfileNavigation current={currentProfileView} />}
 
@@ -121,7 +127,8 @@ export default async function AccountPage({
             {commercialAccessSuspended && <p role="status" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
               Vos droits sont suspendus. La création et la restauration de dossiers sont indisponibles. Vos dossiers restent conservés.
             </p>}
-            <AccountSubscriptionView dossierCapacity={dossierCapacity} trialState={trialState} checkout={checkout} billing={billing} />
+            <AccountSubscriptionView dossierCapacity={dossierCapacity} trialState={trialState} checkout={checkout} billing={billing}
+              lifecycleSuspensionShown={lifecycleSuspensionShown} />
           </>}
           {current === "invoices" && <AccountInvoicesView invoices={invoices} />}
           {current === "cancellation" && <AccountCancellationView billing={billing} />}

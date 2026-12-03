@@ -3,7 +3,7 @@ import { Archive, Clock3, CreditCard, Database, FileText, ShieldCheck } from "lu
 import { PRICING_PLANS } from "@/lib/pricing";
 import type { AccountDossierCapacityResult } from "../account-dossier-capacity";
 import { AccountDossierCapacity } from "./account-dossier-capacity";
-import type { AccountTrialState } from "@/domains/trials/trial-state";
+import { isAccountTrialRestricted, type AccountTrialState } from "@/domains/trials/trial-state";
 import { checkoutMessages, type CheckoutCycle, type CheckoutOffer, type CheckoutReturnStatus } from "@/domains/subscriptions/checkout";
 import { AccountCheckoutForm } from "./account-checkout-form";
 import { AccountTrialSchedule } from "./account-trial-schedule";
@@ -23,17 +23,18 @@ const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
 const billingDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
 const billingAmount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
-export function AccountSubscriptionView({ dossierCapacity, trialState, checkout, billing }: {
+export function AccountSubscriptionView({ dossierCapacity, trialState, checkout, billing, lifecycleSuspensionShown }: {
   dossierCapacity: AccountDossierCapacityResult | null;
   trialState: AccountTrialState;
   checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null; schedule?: TrialSchedulePanel | null; selectedCycle?: CheckoutCycle } | null;
   billing?: BillingAccount | null;
+  lifecycleSuspensionShown?: boolean;
 }) {
   const offer = checkout?.offer;
   return <AccountServicePanel icon={CreditCard} title="Abonnement" description={checkout
     ? "Souscription Essentiel en environnement Stripe de test."
     : "Les abonnements PatriGest ne sont pas encore disponibles."}>
-    {!billing?.paid && <AccountTrialNotice trialState={trialState} />}
+    {!billing?.paid && !(lifecycleSuspensionShown && isAccountTrialRestricted(trialState.state)) && <AccountTrialNotice trialState={trialState} />}
     {billing?.paid && <section className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
       <h3 className="font-bold">{billing.cancelAt ? "Résiliation programmée" : "Abonnement Essentiel payé et actif"}</h3>
       {billing.cents !== null && <p>{billingAmount.format(billing.cents / 100)} {billing.cycle === "annual" ? "par an" : "par mois"} · 2 dossiers actifs</p>}
@@ -82,6 +83,8 @@ function AccountTrialNotice({ trialState }: { trialState: AccountTrialState }) {
   const formatDate = (value: string | null) => value
     ? new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" }).format(new Date(value))
     : null;
+
+  if (!trialState.enforcementEnabled && isAccountTrialRestricted(trialState.state)) return null;
 
   if (trialState.state === "active") {
     return <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50/70 p-4 text-sm leading-6 text-blue-950" role="status">

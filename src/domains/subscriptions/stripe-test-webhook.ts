@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 // @ts-expect-error Node's strip-types maintenance scripts require the source extension.
 import { publishObservedSubscription, stripeTestBillingEnabled, verifyAndProjectPaidInvoice } from "./stripe-test-billing.ts";
+// @ts-expect-error Node's strip-types maintenance scripts require the source extension.
+import { inspectStripePaymentIncident } from "./stripe-payment-incidents.ts";
 
 export const stripeApiVersion = "2026-11-18.endive";
 const allowedSnapshotVersions = new Set(["2026-10-28.endive", "2026-11-18.endive"]);
@@ -34,6 +36,10 @@ export const stripeTestEvents = {
   "invoice.payment_failed": "invoice",
   "invoice.voided": "invoice",
   "invoice.marked_uncollectible": "invoice",
+  "charge.refunded": "charge",
+  "charge.dispute.created": "dispute",
+  "charge.dispute.updated": "dispute",
+  "charge.dispute.closed": "dispute",
 } as const satisfies Partial<Record<Stripe.Event.Type, string>>;
 type EventType = keyof typeof stripeTestEvents;
 
@@ -43,6 +49,7 @@ const customerId = z.string().regex(/^cus_[a-zA-Z0-9]{1,120}$/);
 const eventType = z.custom<EventType>(value => typeof value === "string" && Object.hasOwn(stripeTestEvents, value));
 const objectPrefixes = {
   checkout: "cs_test_", setup: "seti_", paymentMethod: "pm_", subscription: "sub_", schedule: "sub_sched_", invoice: "in_",
+  charge: "ch_", dispute: "du_",
 };
 export const stripeEventLease = z.object({
   id: eventId, type: eventType, object: objectId, customer: customerId, lease: z.uuid(),
@@ -74,7 +81,7 @@ function providerId(value: unknown): string | null {
   return null;
 }
 
-export function stripeEventRecord(event: Stripe.Event, account: string): EventRecord | null {
+export function stripeEventRecord(event: Stripe.Event, account: string, disputeCustomer?: string): EventRecord | null {
   if (event.livemode !== false || (event.account && event.account !== account)
     || (event.context && event.context !== account)) throw new Error("CONTEXT_REJECTED");
   if (typeof event.api_version !== "string" || !allowedSnapshotVersions.has(event.api_version)) {
@@ -86,10 +93,20 @@ export function stripeEventRecord(event: Stripe.Event, account: string): EventRe
   if (!object.id.startsWith(objectPrefixes[stripeTestEvents[type.data]])) throw new Error("OBJECT_REJECTED");
   const previous = z.object({ customer: z.unknown().optional() }).safeParse(event.data.previous_attributes);
   const customer = customerId.safeParse(providerId(object.customer)
+    ?? (stripeTestEvents[type.data] === "dispute" ? disputeCustomer : undefined)
     ?? (type.data === "payment_method.detached" && previous.success ? providerId(previous.data.customer) : null));
   if (!customer.success) return null;
   return { id: eventId.parse(event.id), type: type.data, object: object.id, customer: customer.data,
     created: new Date(z.number().int().positive().parse(event.created) * 1000).toISOString() };
+}
+
+export async function resolveStripeEventRecord(event: Stripe.Event, account: string, stripe: Pick<Stripe, "accounts" | "charges" | "disputes" | "refunds">) {
+  const record = stripeEventRecord(event, account);
+  if (record || (event.type !== "charge.dispute.created" && event.type !== "charge.dispute.updated"
+    && event.type !== "charge.dispute.closed")) return record;
+  if ((await stripe.accounts.retrieveCurrent()).id !== account) throw new Error("CONTEXT_REJECTED");
+  const incident = await inspectStripePaymentIncident(stripe, event.data.object.id);
+  return incident ? stripeEventRecord(event, account, incident.customer) : null;
 }
 
 const bodyLimit = 1024 * 1024;
@@ -113,18 +130,22 @@ async function rawWebhookBody(request: Request) {
 export async function receiveStripeTestWebhook(request: Request, input: {
   stripe: Pick<Stripe, "webhooks">; account: string; signatureSecret: string;
   enqueue: (event: EventRecord) => Promise<boolean>; schedule: (id: string) => void;
+  resolveDispute?: (event: Stripe.Event) => Promise<EventRecord | null>;
 }) {
   const signature = request.headers.get("stripe-signature");
   if (!signature) return new Response(null, { status: 400 });
   let record: EventRecord | null;
+  let event: Stripe.Event;
   try {
     const payload = await rawWebhookBody(request);
-    record = stripeEventRecord(input.stripe.webhooks.constructEvent(payload, signature, input.signatureSecret), input.account);
+    event = input.stripe.webhooks.constructEvent(payload, signature, input.signatureSecret);
+    record = stripeEventRecord(event, input.account);
   } catch {
     return new Response(null, { status: 400 });
   }
-  if (!record) return new Response(null, { status: 204 });
   try {
+    if (!record && input.resolveDispute) record = await input.resolveDispute(event);
+    if (!record) return new Response(null, { status: 204 });
     if (await input.enqueue(record)) input.schedule(record.id);
     return new Response(null, { status: 204 });
   } catch {
@@ -133,7 +154,7 @@ export async function receiveStripeTestWebhook(request: Request, input: {
 }
 
 type Provider = Pick<Stripe, "checkout" | "setupIntents" | "paymentMethods" | "subscriptions" | "subscriptionSchedules" | "invoices"
-  | "invoicePayments" | "paymentIntents" | "charges">;
+  | "invoicePayments" | "paymentIntents" | "charges" | "disputes" | "refunds">;
 function matches(object: { id: string; livemode: boolean; customer: unknown }, work: Work) {
   return object.id === work.object && object.livemode === false && providerId(object.customer) === work.customer;
 }
@@ -198,6 +219,17 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
     if (!matches(subscription, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
     if (billing) await publishObservedSubscription(billing.admin, billing.account, work.id, work.lease, subscription);
     return { outcome: "processed", code: "OBSERVED_ONLY" };
+  }
+  if (kind === "charge" || kind === "dispute") {
+    if (!billing) return { outcome: "retry", code: "BILLING_REVIEW_DISABLED" };
+    const snapshot = await inspectStripePaymentIncident(stripe, work.object, work.customer);
+    if (!snapshot) return { outcome: "ignored", code: "INCIDENT_MISMATCH" };
+    const result = await billing.admin.rpc("record_test_payment_incident", {
+      p_account: billing.account, p_event: work.id, p_lease: work.lease, p_intent: snapshot.intent,
+      p_kind: snapshot.kind, p_status: snapshot.status, p_refunded: snapshot.refunded, p_captured: snapshot.captured,
+    });
+    if (result.error || !result.data) return { outcome: "retry", code: "INCIDENT_RECORD_FAILED" };
+    return { outcome: result.data === "INVOICE_UNLINKED" ? "retry" : "processed", code: result.data };
   }
   const object = kind === "paymentMethod" ? await stripe.paymentMethods.retrieve(work.object)
     : await stripe.subscriptionSchedules.retrieve(work.object);

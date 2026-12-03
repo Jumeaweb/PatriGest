@@ -7,6 +7,8 @@ import { getPrivateAccessContext } from "@/domains/administration/services/priva
 import { getOwnedDossierQuotaGate } from "@/domains/subscriptions/services";
 import { getDashboardData, type DashboardDossier, type DashboardReportSummary, type DashboardTask } from "@/domains/dashboard/services/dashboard-service";
 import { getCurrentAccountTrialState } from "@/domains/trials/services";
+import { getSubscriptionLifecycle } from "@/domains/subscriptions/subscription-lifecycle-service";
+import { SubscriptionLifecycleNotice } from "@/domains/account/components/subscription-lifecycle-notice";
 import { formatFinancialDate } from "@/domains/financial-accounts/utils/financial-account-utils";
 
 export const metadata: Metadata = { title: "Tableau de bord" };
@@ -19,12 +21,14 @@ export default async function DashboardPage() {
   const { isPlatformAdmin, canCreateDossier } = await getPrivateAccessContext();
   const quota = canCreateDossier ? await getOwnedDossierQuotaGate() : null;
   if (isPlatformAdmin) redirect("/administration");
-  const [data, trial] = await Promise.all([
+  const [data, trial, lifecycle] = await Promise.all([
     getDashboardData(),
     getCurrentAccountTrialState(),
+    getSubscriptionLifecycle(),
   ]);
   return <PrivateShell current="dashboard">
     <header><p className="text-sm font-semibold text-[#64748B]">{data.firstName ? `Bonjour, ${data.firstName}` : "Bonjour"}</p><h1 className="mt-1 text-2xl font-bold tracking-tight sm:text-3xl">Tableau de bord</h1><p className="mt-1 text-sm text-[#64748B]">Suivez vos dossiers et les prochaines actions à traiter.</p></header>
+    <SubscriptionLifecycleNotice lifecycle={lifecycle} />
     {trial.state === "active" && trial.endsAt && (
       <div className="mt-5 rounded-xl border border-blue-200 bg-blue-50 p-4 text-sm text-slate-700">
         <p className="font-semibold text-blue-900">

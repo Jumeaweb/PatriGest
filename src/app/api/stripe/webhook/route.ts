@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { processTestTrialSchedule, testTrialScheduleEnabled } from "@/domains/subscriptions/trial-schedule";
 import {
-  enqueueStripeTestEvent, processStripeTestEvent, receiveStripeTestWebhook, stripeTestWebhookConfig, testStripeClient,
+  enqueueStripeTestEvent, processStripeTestEvent, receiveStripeTestWebhook, resolveStripeEventRecord, stripeTestWebhookConfig, testStripeClient,
 } from "@/domains/subscriptions/stripe-test-webhook";
 
 export const runtime = "nodejs";
@@ -17,6 +17,7 @@ export async function POST(request: Request) {
   const stripe = testStripeClient(config.key);
   return receiveStripeTestWebhook(request, {
     stripe, account: config.account, signatureSecret,
+    resolveDispute: event => resolveStripeEventRecord(event, config.account, stripe),
     enqueue: (event) => enqueueStripeTestEvent(createAdminClient(), config.account, event),
     schedule: (id) => after(async () => {
       try {

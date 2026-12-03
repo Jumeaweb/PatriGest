@@ -18,6 +18,10 @@ export function isStripeScheduledRecovery(pathname: string, method: string) {
   return pathname === "/api/stripe/recovery" && method === "GET";
 }
 
+export function isSubscriptionLifecycleCron(pathname: string, method: string) {
+  return pathname === "/api/stripe/lifecycle" && method === "GET";
+}
+
 export function isProtectedApplicationRoute(pathname: string) {
   return PRIVATE_ROUTE_PREFIXES.some((path) => pathname.startsWith(path));
 }
