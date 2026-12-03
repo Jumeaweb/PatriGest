@@ -38,7 +38,7 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
       <h3 className="font-bold">{billing.cancelAt ? "Résiliation programmée" : "Abonnement Essentiel payé et actif"}</h3>
       {billing.cents !== null && <p>{billingAmount.format(billing.cents / 100)} {billing.cycle === "annual" ? "par an" : "par mois"} · 2 dossiers actifs</p>}
       {billing.cancelAt
-        ? <p>Fin du renouvellement le {billingDate.format(new Date(billing.cancelAt))}. Vos droits restent valables jusqu’à la fin de la période payée.</p>
+        ? <p>Votre abonnement prendra fin le {billingDate.format(new Date(billing.cancelAt))}. Vos droits restent valables jusqu’à la fin de la période payée.</p>
         : billing.nextAt && <p>Prochaine échéance prévue le {billingDate.format(new Date(billing.nextAt))}.</p>}
     </section>}
     {!billing?.paid && !checkout?.schedule && <AvailabilityNotice>{trialState.state === "subscribed"

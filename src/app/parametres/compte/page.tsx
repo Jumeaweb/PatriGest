@@ -62,7 +62,7 @@ export default async function AccountPage({
         <header>
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#2563EB]">Espace personnel</p>
           <h1 className="mt-1 font-bold tracking-tight">Mon compte</h1>
-          <p className="mt-1 text-sm text-[#64748B]">Gérez votre profil et consultez les futurs services liés à votre compte.</p>
+          <p className="mt-1 text-sm text-[#64748B]">Gérez votre profil, votre abonnement, vos factures et vos données personnelles.</p>
         </header>
 
         <AccountNavigation current={current} subscriptionOnly={trialRestricted} />

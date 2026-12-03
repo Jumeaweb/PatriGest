@@ -10,6 +10,22 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.5",
+    date: "2026-12-03",
+    title: "Abonnements et facturation Stripe",
+    summary: "La facturation Stripe est validée en environnement Test. La commercialisation n’est pas encore ouverte.",
+    changes: [
+      "Préparation de la souscription mensuelle et annuelle à la formule Essentiel.",
+      "Enregistrement sécurisé du moyen de paiement pendant l’essai gratuit.",
+      "Programmation du premier prélèvement à la fin de l’essai.",
+      "Vérification des paiements avant l’activation des droits associés.",
+      "Accès au portail de gestion des abonnements.",
+      "Consultation des factures et des reçus.",
+      "Résiliation en fin de période avec maintien des droits jusqu’à la fin de la période payée.",
+      "Traitement sécurisé et reprise automatique des événements Stripe.",
+    ],
+  },
+  {
     version: "0.9.4",
     date: "2026-12-01",
     title: "Sécurisation documentaire et préparation des abonnements",
