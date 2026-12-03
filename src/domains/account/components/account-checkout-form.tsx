@@ -7,9 +7,9 @@ import type { CheckoutCycle, CheckoutOffer } from "@/domains/subscriptions/check
 type ReadyOffer = Extract<CheckoutOffer, { status: "ready" }>;
 const terms: Record<CheckoutCycle, string> = { monthly: "3 € par mois", annual: "30 € par an" };
 
-export function AccountCheckoutForm({ offer }: { offer: ReadyOffer }) {
+export function AccountCheckoutForm({ offer, selectedCycle }: { offer: ReadyOffer; selectedCycle?: CheckoutCycle }) {
   const [state, action, pending] = useActionState(startTestCheckout, { error: null });
-  const [cycle, setCycle] = useState<CheckoutCycle>(offer.cycles.includes("monthly") ? "monthly" : "annual");
+  const [cycle, setCycle] = useState<CheckoutCycle>(selectedCycle && offer.cycles.includes(selectedCycle) ? selectedCycle : offer.cycles[0]);
   const firstPayment = offer.scheduledFor ? new Intl.DateTimeFormat("fr-FR", {
     dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris",
   }).format(new Date(offer.scheduledFor)) : null;
@@ -25,9 +25,11 @@ export function AccountCheckoutForm({ offer }: { offer: ReadyOffer }) {
         </label>
       )}
     </fieldset>
-    <p>{firstPayment
-      ? `Aucun prélèvement à cette étape. Premier prélèvement prévu au plus tôt le ${firstPayment}, à la fin de votre essai.`
-      : "Le premier prélèvement de test intervient lors de la validation dans Stripe."}</p>
+    <dl className="space-y-1">
+      <div><dt className="inline font-semibold">Formule </dt><dd className="inline">Essentiel, {terms[cycle]}</dd></div>
+      <div><dt className="inline font-semibold">Dû maintenant </dt><dd className="inline">{firstPayment ? "0 €" : cycle === "annual" ? "30 €" : "3 €"}</dd></div>
+      {firstPayment && <div><dt className="inline font-semibold">Début de facturation prévu </dt><dd className="inline">{firstPayment}, à la fin de l’essai. Vous pouvez annuler la planification depuis Mon compte.</dd></div>}
+    </dl>
     <label className="flex items-start gap-2">
       <input type="checkbox" name="consent" value="yes" required className="mt-1" />
       <span>J’accepte la souscription Essentiel à {terms[cycle]}, avec renouvellement automatique{firstPayment ? ` à compter du ${firstPayment}` : ""}.</span>

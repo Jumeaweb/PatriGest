@@ -14,6 +14,10 @@ export function isStripeWebhookPost(pathname: string, method: string) {
   return pathname === "/api/stripe/webhook" && method === "POST";
 }
 
+export function isStripeScheduledRecovery(pathname: string, method: string) {
+  return pathname === "/api/stripe/recovery" && method === "GET";
+}
+
 export function isProtectedApplicationRoute(pathname: string) {
   return PRIVATE_ROUTE_PREFIXES.some((path) => pathname.startsWith(path));
 }
@@ -35,7 +39,7 @@ export function isSuspendedApplicationRoute(
 ) {
   const accountPage = pathname === "/parametres/compte";
   if (commercialRestricted === null) {
-    return trialRestricted && !(accountPage && view === "abonnement");
+    return trialRestricted && !(accountPage && ["abonnement", "factures", "resiliation"].includes(view ?? ""));
   }
   return commercialRestricted && !accountPage && pathname !== "/mon-compte";
 }

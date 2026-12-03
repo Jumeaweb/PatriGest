@@ -21,7 +21,8 @@ export async function POST(request: Request) {
     schedule: (id) => after(async () => {
       try {
         const admin = createAdminClient();
-        await processStripeTestEvent(admin, stripe, config.account, id);
+        const claimed = await processStripeTestEvent(admin, stripe, config.account, id);
+        if (!claimed) console.info("STRIPE_TEST_EVENT_CLAIM_DEFERRED", { event: id });
         if (testTrialScheduleEnabled()) {
           await processTestTrialSchedule(admin, stripe, config.account, "plan", { event: id });
         }

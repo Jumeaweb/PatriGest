@@ -589,6 +589,12 @@ export type Database = {
       claim_test_trial_schedule: { Args: { p_account: string; p_action: string; p_owner?: string; p_attempt?: string; p_event?: string }; Returns: Json };
       authorize_test_trial_schedule_create: { Args: { p_account: string; p_attempt: string; p_lease: string; p_method: string }; Returns: boolean };
       finish_test_trial_schedule: { Args: { p_account: string; p_attempt: string; p_lease: string; p_outcome: string; p_schedule?: string }; Returns: boolean };
+      get_test_billing_contract_source: { Args: { p_account: string; p_customer: string; p_subscription: string; p_attempt?: string }; Returns: Json };
+      project_test_stripe_invoice: { Args: { p_account: string; p_event: string; p_lease: string; p_proof: Json }; Returns: string };
+      observe_test_stripe_subscription: { Args: { p_account: string; p_event: string; p_lease: string; p_status: string; p_ended?: string; p_cancel?: string; p_end_reason?: string }; Returns: boolean };
+      get_test_billing_portal_subject: { Args: { p_owner: string; p_account: string }; Returns: Json };
+      get_test_stripe_event_queue: { Args: { p_account: string }; Returns: Json };
+      is_test_stripe_billing_account: { Args: { p_owner: string; p_account: string }; Returns: boolean };
       finalize_management_report_draft_generation: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };
       resume_management_report_preparation: { Args: { p_report_id: string }; Returns: undefined };
       finalize_management_report: { Args: { p_report_id: string; p_storage_path: string; p_file_name: string; p_mime_type: string; p_file_size: number; p_preview_snapshot: Json; p_snapshot_schema_version: number }; Returns: string };

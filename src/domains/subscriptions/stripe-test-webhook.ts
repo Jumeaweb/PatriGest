@@ -2,6 +2,8 @@ import Stripe from "stripe";
 import { z } from "zod";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
+// @ts-expect-error Node's strip-types maintenance scripts require the source extension.
+import { publishObservedSubscription, stripeTestBillingEnabled, verifyAndProjectPaidInvoice } from "./stripe-test-billing.ts";
 
 export const stripeApiVersion = "2026-11-18.endive";
 const allowedSnapshotVersions = new Set(["2026-10-28.endive", "2026-11-18.endive"]);
@@ -130,7 +132,8 @@ export async function receiveStripeTestWebhook(request: Request, input: {
   }
 }
 
-type Provider = Pick<Stripe, "checkout" | "setupIntents" | "paymentMethods" | "subscriptions" | "subscriptionSchedules" | "invoices">;
+type Provider = Pick<Stripe, "checkout" | "setupIntents" | "paymentMethods" | "subscriptions" | "subscriptionSchedules" | "invoices"
+  | "invoicePayments" | "paymentIntents" | "charges">;
 function matches(object: { id: string; livemode: boolean; customer: unknown }, work: Work) {
   return object.id === work.object && object.livemode === false && providerId(object.customer) === work.customer;
 }
@@ -160,7 +163,8 @@ async function synchronizeSession(stripe: Provider, session: Stripe.Checkout.Ses
   return { outcome: "processed", code: "CHECKOUT_OBSERVED", sync };
 }
 
-export async function observeStripeTestEvent(stripe: Provider, work: Work): Promise<EventResolution> {
+export async function observeStripeTestEvent(stripe: Provider, work: Work,
+  billing?: { admin: SupabaseClient<Database>; account: string }): Promise<EventResolution> {
   const kind = stripeTestEvents[work.type];
   if (!work.object.startsWith(objectPrefixes[kind])) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
   if (kind === "checkout") {
@@ -181,10 +185,22 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work): Prom
     const session = await stripe.checkout.sessions.retrieve(matching[0].id);
     return synchronizeSession(stripe, session, work, setup);
   }
+  if (kind === "invoice") {
+    const invoice = await stripe.invoices.retrieve(work.object);
+    if (!matches(invoice, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
+    if (billing && invoice.status === "paid") {
+      return { outcome: "processed", code: await verifyAndProjectPaidInvoice(billing.admin, stripe, billing.account, work, invoice) };
+    }
+    return { outcome: "processed", code: "OBSERVED_ONLY" };
+  }
+  if (kind === "subscription") {
+    const subscription = await stripe.subscriptions.retrieve(work.object);
+    if (!matches(subscription, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
+    if (billing) await publishObservedSubscription(billing.admin, billing.account, work.id, work.lease, subscription);
+    return { outcome: "processed", code: "OBSERVED_ONLY" };
+  }
   const object = kind === "paymentMethod" ? await stripe.paymentMethods.retrieve(work.object)
-    : kind === "subscription" ? await stripe.subscriptions.retrieve(work.object)
-      : kind === "schedule" ? await stripe.subscriptionSchedules.retrieve(work.object)
-        : await stripe.invoices.retrieve(work.object);
+    : await stripe.subscriptionSchedules.retrieve(work.object);
   return matches(object, work) ? { outcome: "processed", code: "OBSERVED_ONLY" }
     : { outcome: "ignored", code: "OBJECT_MISMATCH" };
 }
@@ -206,7 +222,7 @@ export async function processStripeTestEvent(admin: SupabaseClient<Database>, st
     if ((await stripe.accounts.retrieveCurrent()).id !== account) {
       resolution = { outcome: "retry", code: "STRIPE_ACCOUNT_MISMATCH" };
     } else {
-      resolution = await observeStripeTestEvent(stripe, work);
+      resolution = await observeStripeTestEvent(stripe, work, stripeTestBillingEnabled() ? { admin, account } : undefined);
     }
   } catch {
     resolution = { outcome: "retry", code: "STRIPE_READ_FAILED" };

@@ -4,6 +4,7 @@ import { getSupabaseConfig } from "./config";
 import {
   isProtectedApplicationRoute,
   isStripeWebhookPost,
+  isStripeScheduledRecovery,
   isSuspendedApplicationRoute,
   requiresApplicationAccess,
   requiresBusinessRedirectForAdministrator,
@@ -11,7 +12,8 @@ import {
 import type { Database } from "@/types/database";
 
 export async function updateSession(request: NextRequest) {
-  if (isStripeWebhookPost(request.nextUrl.pathname, request.method)) {
+  if (isStripeWebhookPost(request.nextUrl.pathname, request.method)
+    || isStripeScheduledRecovery(request.nextUrl.pathname, request.method)) {
     return NextResponse.next({ request });
   }
   let response = NextResponse.next({ request });

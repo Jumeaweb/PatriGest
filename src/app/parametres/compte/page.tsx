@@ -17,6 +17,7 @@ import { PasswordForm } from "@/domains/account/components/password-form";
 import { ProfileForm } from "@/domains/account/components/profile-form";
 import { getAccountData } from "@/domains/account/services";
 import { getCheckoutPanel } from "@/domains/subscriptions/checkout-service";
+import { getBillingAccount, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
 import { getOwnedDossierCapacity, getOwnedDossierQuotaGate } from "@/domains/subscriptions/services";
 import { getCurrentAccountTrialState } from "@/domains/trials/services";
 import { isAccountTrialRestricted } from "@/domains/trials/trial-state";
@@ -32,12 +33,15 @@ export default async function AccountPage({
   const query = await searchParams;
   const trialState = await getCurrentAccountTrialState();
   const trialRestricted = trialState.enforcementEnabled && isAccountTrialRestricted(trialState.state);
-  const current = trialRestricted ? "subscription" : getAccountView(query.vue);
+  const requested = getAccountView(query.vue);
+  const current = trialRestricted && requested !== "invoices" && requested !== "cancellation" ? "subscription" : requested;
   const currentProfileView = isAccountProfileView(current) ? current : null;
-  const [account, accessContext, checkout] = await Promise.all([
+  const [account, accessContext, checkout, billing, invoices] = await Promise.all([
     getAccountData(),
     current === "subscription" ? getPrivateAccessContext() : Promise.resolve(null),
     current === "subscription" ? getCheckoutPanel(query) : Promise.resolve(null),
+    current === "subscription" || current === "cancellation" ? getBillingAccount() : Promise.resolve(null),
+    current === "invoices" ? getBillingInvoices() : Promise.resolve(null),
   ]);
   let dossierCapacity: AccountDossierCapacityResult | null = null;
   const quota = accessContext?.canCreateDossier ? await getOwnedDossierQuotaGate() : null;
@@ -117,10 +121,10 @@ export default async function AccountPage({
             {commercialAccessSuspended && <p role="status" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
               Vos droits sont suspendus. La création et la restauration de dossiers sont indisponibles. Vos dossiers restent conservés.
             </p>}
-            <AccountSubscriptionView dossierCapacity={dossierCapacity} trialState={trialState} checkout={checkout} />
+            <AccountSubscriptionView dossierCapacity={dossierCapacity} trialState={trialState} checkout={checkout} billing={billing} />
           </>}
-          {current === "invoices" && <AccountInvoicesView />}
-          {current === "cancellation" && <AccountCancellationView />}
+          {current === "invoices" && <AccountInvoicesView invoices={invoices} />}
+          {current === "cancellation" && <AccountCancellationView billing={billing} />}
           {current === "data" && <AccountDataView />}
         </div>
       </div>

@@ -86,7 +86,13 @@ function sessionParams(attempt: Attempt): Stripe.Checkout.SessionCreateParams {
     cancel_url: `${callback}&checkout=cancel`,
   };
   if (attempt.intent === "setup_trial") {
-    return { ...base, mode: "setup", currency: "eur", setup_intent_data: { metadata } };
+    if (!attempt.scheduledFor) throw new CheckoutError("configuration");
+    const amount = attempt.cycle === "monthly" ? "3 € par mois" : "30 € par an";
+    const start = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" })
+      .format(new Date(attempt.scheduledFor));
+    return { ...base, mode: "setup", currency: "eur", setup_intent_data: { metadata },
+      custom_text: { submit: { message: `Essentiel — ${amount}. 0 € aujourd’hui. Début de facturation prévu le ${start}, heure de Paris. Gérez la planification depuis Mon compte.` } },
+    };
   }
   return { ...base, mode: "subscription", line_items: [{ price: attempt.stripePrice, quantity: 1 }],
     subscription_data: { metadata } };

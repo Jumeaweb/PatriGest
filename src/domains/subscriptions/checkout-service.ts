@@ -10,6 +10,13 @@ import {
   checkoutReturnStatus, type CheckoutCycle, type CheckoutOffer, type CheckoutReturnStatus,
 } from "./checkout";
 import { processTestTrialSchedule, testTrialScheduleEnabled, trialSchedulePanel } from "./trial-schedule";
+import { stripeTestBillingEnabled } from "./stripe-test-billing";
+
+async function immediatePaymentEnabled(admin: ReturnType<typeof createAdminClient>, subject: { p_owner: string; p_account: string }) {
+  if (!stripeTestBillingEnabled()) return false;
+  const result = await admin.rpc("is_test_stripe_billing_account", subject);
+  return !result.error && result.data === true;
+}
 
 function testConfig() {
   const key = process.env.STRIPE_TEST_SECRET_KEY;
@@ -37,7 +44,8 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
     if (result.error) throw new CheckoutError("configuration");
     const parsed = checkoutOffer.parse(result.data);
     if (parsed.status === "disabled") return null;
-    offer = parsed;
+    offer = parsed.status === "ready" && parsed.intent === "subscribe_now" && !await immediatePaymentEnabled(admin, subject)
+      ? { status: "ineligible" } : parsed;
   } catch {
     // Keep the account page available during application/SQL rollout.
     return null;
@@ -49,6 +57,7 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
     return trialSchedulePanel.nullable().safeParse(result.data).data;
   })();
   let returned: CheckoutReturnStatus | null = null;
+  let selectedCycle: CheckoutCycle | undefined;
   if (query.checkout === "return" || query.checkout === "cancel") {
     const id = z.uuid().safeParse(query.attempt);
     try {
@@ -56,6 +65,7 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
       const attempt = await admin.rpc("get_test_checkout_attempt", { ...subject, p_attempt: id.data });
       if (attempt.error) return { offer, returned: "unavailable" as const, schedule };
       const parsed = checkoutAttempt.safeParse(attempt.data);
+      if (parsed.success) selectedCycle = parsed.data.cycle;
       returned = parsed.success
         ? await checkoutReturnStatus(await stripeTestClient(config), parsed.data, query.checkout === "cancel")
         : "invalid";
@@ -63,7 +73,7 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
       returned = "unavailable";
     }
   }
-  return { offer, returned, schedule };
+  return { offer, returned, schedule, selectedCycle };
 }
 
 export async function changeTestTrialSchedule(attempt: string, action: "plan" | "cancel") {
@@ -84,6 +94,7 @@ export async function openTestCheckout(input: { cycle: CheckoutCycle; version: s
   if (status.error) throw new CheckoutError("configuration");
   const offer = checkoutOffer.parse(status.data);
   if (offer.status !== "ready") throw new CheckoutError(offer.status);
+  if (offer.intent === "subscribe_now" && !await immediatePaymentEnabled(admin, subject)) throw new CheckoutError("disabled");
   if (offer.version !== input.version || offer.conversion !== input.conversion) throw new CheckoutError("changed");
   if (!offer.cycles.includes(input.cycle)) throw new CheckoutError("configuration");
   const stripe = await stripeTestClient(config);
