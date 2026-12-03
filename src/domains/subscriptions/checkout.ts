@@ -92,7 +92,7 @@ function sessionParams(attempt: Attempt): Stripe.Checkout.SessionCreateParams {
     subscription_data: { metadata } };
 }
 
-async function validatePrice(stripe: CheckoutProvider, attempt: Attempt) {
+export async function validateCheckoutPrice(stripe: Pick<Stripe, "prices">, attempt: Pick<Attempt, "stripePrice" | "cycle">) {
   const price = await stripe.prices.retrieve(attempt.stripePrice);
   if (price.id !== attempt.stripePrice || price.livemode || !price.active || price.currency !== "eur"
     || price.unit_amount !== essentialAmount[attempt.cycle] || price.billing_scheme !== "per_unit" || price.custom_unit_amount
@@ -138,7 +138,7 @@ export async function beginCheckout(stripe: CheckoutProvider, store: CheckoutSto
       }
       if (!compatible) throw new CheckoutError("different");
       if (remaining <= 31 * 60_000) throw new CheckoutError("pending");
-      await validatePrice(stripe, attempt);
+      await validateCheckoutPrice(stripe, attempt);
       const [subscriptions, schedules] = await Promise.all([
         stripe.subscriptions.list({ customer: attempt.stripeCustomer, status: "all", limit: 100 }),
         stripe.subscriptionSchedules.list({ customer: attempt.stripeCustomer, scheduled: true, limit: 1 }),

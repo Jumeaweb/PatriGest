@@ -6,6 +6,8 @@ import { AccountDossierCapacity } from "./account-dossier-capacity";
 import type { AccountTrialState } from "@/domains/trials/trial-state";
 import { checkoutMessages, type CheckoutOffer, type CheckoutReturnStatus } from "@/domains/subscriptions/checkout";
 import { AccountCheckoutForm } from "./account-checkout-form";
+import { AccountTrialSchedule } from "./account-trial-schedule";
+import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
 
 const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
   open: "La session Stripe est toujours ouverte. Vous pouvez la reprendre avec la même périodicité.",
@@ -19,7 +21,7 @@ const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
 export function AccountSubscriptionView({ dossierCapacity, trialState, checkout }: {
   dossierCapacity: AccountDossierCapacityResult | null;
   trialState: AccountTrialState;
-  checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null } | null;
+  checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null; schedule?: TrialSchedulePanel | null } | null;
 }) {
   const offer = checkout?.offer;
   return <AccountServicePanel icon={CreditCard} title="Abonnement" description={checkout
@@ -31,7 +33,9 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout 
       : (offer?.status === "ready" && offer.conversion) || offer?.status === "trial_assignment"
         ? "Votre attribution administrative gratuite est actuellement en vigueur."
         : "Aucun abonnement commercial confirmé n’est actuellement affiché pour ce compte."}</AvailabilityNotice>
-    {checkout?.returned && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages[checkout.returned]}</p>}
+    {checkout?.returned && !(checkout.returned === "setup_pending" && checkout.schedule?.state === "scheduled")
+      && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages[checkout.returned]}</p>}
+    {checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} />}
     {offer && offer.status !== "ready" && <p role="status" className="mt-3 text-sm text-slate-700">{checkoutMessages[offer.status]}</p>}
     {dossierCapacity && <AccountDossierCapacity result={dossierCapacity} />}
     <div className="mt-5 grid gap-3 lg:grid-cols-3">
@@ -45,7 +49,9 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout 
           <p className="mt-2 text-xl font-bold">{plan.monthlyPrice} €<span className="text-xs font-semibold text-[#64748B]">/mois</span></p>
           <p className={`mt-1 text-sm font-semibold ${unavailable ? "text-slate-500" : "text-brand-accent"}`}>ou {plan.annualPrice} €/an</p>
           <p className="mt-3 text-xs leading-5 text-[#64748B]">2 dossiers actifs inclus.</p>
-          {plan.id === "essential" && offer?.status === "ready" && <AccountCheckoutForm offer={offer} />}
+          {plan.id === "essential" && offer?.status === "ready"
+            && (!checkout?.schedule || ["session_open", "canceled"].includes(checkout.schedule.state))
+            && <AccountCheckoutForm offer={offer} />}
           {unavailable && <p className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">Cette formule sera proposée ultérieurement.</p>}
         </article>;
       })}

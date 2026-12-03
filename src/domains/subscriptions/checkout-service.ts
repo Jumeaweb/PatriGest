@@ -9,6 +9,7 @@ import {
   beginCheckout, checkoutAttempt, CheckoutError, checkoutOffer, checkoutReservation,
   checkoutReturnStatus, type CheckoutCycle, type CheckoutOffer, type CheckoutReturnStatus,
 } from "./checkout";
+import { processTestTrialSchedule, testTrialScheduleEnabled, trialSchedulePanel } from "./trial-schedule";
 
 function testConfig() {
   const key = process.env.STRIPE_TEST_SECRET_KEY;
@@ -41,13 +42,19 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
     // Keep the account page available during application/SQL rollout.
     return null;
   }
+  const schedule = await (async () => {
+    if (!testTrialScheduleEnabled()) return undefined;
+    const result = await admin.rpc("get_test_trial_schedule", subject);
+    if (result.error) return undefined;
+    return trialSchedulePanel.nullable().safeParse(result.data).data;
+  })();
   let returned: CheckoutReturnStatus | null = null;
   if (query.checkout === "return" || query.checkout === "cancel") {
     const id = z.uuid().safeParse(query.attempt);
     try {
-      if (!id.success) return { offer, returned: "invalid" as const };
+      if (!id.success) return { offer, returned: "invalid" as const, schedule };
       const attempt = await admin.rpc("get_test_checkout_attempt", { ...subject, p_attempt: id.data });
-      if (attempt.error) return { offer, returned: "unavailable" as const };
+      if (attempt.error) return { offer, returned: "unavailable" as const, schedule };
       const parsed = checkoutAttempt.safeParse(attempt.data);
       returned = parsed.success
         ? await checkoutReturnStatus(await stripeTestClient(config), parsed.data, query.checkout === "cancel")
@@ -56,7 +63,15 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
       returned = "unavailable";
     }
   }
-  return { offer, returned };
+  return { offer, returned, schedule };
+}
+
+export async function changeTestTrialSchedule(attempt: string, action: "plan" | "cancel") {
+  const config = testConfig();
+  if (!config || !testTrialScheduleEnabled()) return "unavailable";
+  const { userId } = await getAuthenticatedUser();
+  const stripe = new Stripe(config.key, { apiVersion: "2026-11-18.endive", timeout: 5000, maxNetworkRetries: 1 });
+  return processTestTrialSchedule(createAdminClient(), stripe, config.account, action, { owner: userId, attempt });
 }
 
 export async function openTestCheckout(input: { cycle: CheckoutCycle; version: string; conversion: boolean }) {

@@ -1,5 +1,6 @@
 import { after } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { processTestTrialSchedule, testTrialScheduleEnabled } from "@/domains/subscriptions/trial-schedule";
 import {
   enqueueStripeTestEvent, processStripeTestEvent, receiveStripeTestWebhook, stripeTestWebhookConfig, testStripeClient,
 } from "@/domains/subscriptions/stripe-test-webhook";
@@ -19,7 +20,11 @@ export async function POST(request: Request) {
     enqueue: (event) => enqueueStripeTestEvent(createAdminClient(), config.account, event),
     schedule: (id) => after(async () => {
       try {
-        await processStripeTestEvent(createAdminClient(), stripe, config.account, id);
+        const admin = createAdminClient();
+        await processStripeTestEvent(admin, stripe, config.account, id);
+        if (testTrialScheduleEnabled()) {
+          await processTestTrialSchedule(admin, stripe, config.account, "plan", { event: id });
+        }
       } catch {
         console.warn("STRIPE_TEST_WEBHOOK_WORK_PENDING");
       }

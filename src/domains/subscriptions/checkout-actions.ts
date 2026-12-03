@@ -1,9 +1,10 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkoutCycle, CheckoutError, checkoutMessages } from "./checkout";
-import { openTestCheckout } from "./checkout-service";
+import { changeTestTrialSchedule, openTestCheckout } from "./checkout-service";
 
 export async function startTestCheckout(_previous: { error: string | null }, form: FormData): Promise<{ error: string | null }> {
   const input = z.object({ cycle: checkoutCycle, version: z.string().regex(/^[0-9a-f]{32}$/),
@@ -21,4 +22,27 @@ export async function startTestCheckout(_previous: { error: string | null }, for
     return { error: checkoutMessages.temporary };
   }
   redirect(url);
+}
+
+export async function updateTestTrialSchedule(_previous: { error: string | null }, form: FormData) {
+  const input = z.object({ attempt: z.uuid(), operation: z.enum(["plan", "cancel"]) }).safeParse({
+    attempt: form.get("attempt"), operation: form.get("operation"),
+  });
+  if (!input.success) return { error: "Action indisponible pour cette tentative." };
+  try {
+    const result = await changeTestTrialSchedule(input.data.attempt, input.data.operation);
+    revalidatePath("/parametres/compte");
+    switch (result) {
+      case "scheduled":
+      case "canceled":
+      case "done": return { error: null };
+      case "busy": return { error: "Une opération est en cours. Actualisez puis réessayez." };
+      case "consent": return { error: "Le consentement doit être renouvelé. Annulez cette demande avant de confirmer à nouveau." };
+      case "elapsed": return { error: "La fin de l’essai est atteinte ou trop proche pour cette opération." };
+      case "started": return { error: "Stripe indique que la facturation a démarré. L’annulation avant échéance est indisponible." };
+      default: return { error: "L’état n’a pas pu être confirmé. Actualisez la page avant de réessayer." };
+    }
+  } catch {
+    return { error: "L’opération n’a pas pu être confirmée. Réessayez depuis la même tentative." };
+  }
 }
