@@ -13,7 +13,7 @@ export function AccountDossierCapacity({ result }: { result: AccountDossierCapac
           <AlertCircle aria-hidden="true" className="mt-0.5 shrink-0 text-amber-700" size={18} />
           <div>
             <h3 id="dossier-capacity-title" className="text-sm font-bold text-amber-950">Capacité de dossiers</h3>
-            <p className="mt-1 text-sm leading-6 text-amber-950">{ACCOUNT_DOSSIER_CAPACITY_ERROR_MESSAGE}</p>
+            <p className="mt-1 text-sm leading-6 text-amber-950">{result.message ?? ACCOUNT_DOSSIER_CAPACITY_ERROR_MESSAGE}</p>
           </div>
         </div>
       </section>

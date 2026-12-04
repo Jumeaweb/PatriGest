@@ -6,7 +6,7 @@ export const ACCOUNT_DOSSIER_CAPACITY_ERROR_MESSAGE =
 
 export type AccountDossierCapacityResult =
   | { status: "ready"; capacity: OwnedDossierCapacity }
-  | { status: "error" };
+  | { status: "error"; message?: string; reason?: "subscription_missing" };
 
 export type AccountDossierCapacityPresentation = {
   activeDossiersLabel: string;

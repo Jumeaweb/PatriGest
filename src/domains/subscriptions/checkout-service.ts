@@ -7,7 +7,7 @@ import { getApplicationOrigin } from "@/lib/auth/redirects";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   beginCheckout, checkoutAttempt, CheckoutError, checkoutOffer, checkoutReservation,
-  checkoutReturnStatus, type CheckoutCycle, type CheckoutOffer, type CheckoutReturnStatus,
+  checkoutReturnStatus, hasBlockingTestStripeContract, type CheckoutCycle, type CheckoutOffer, type CheckoutReturnStatus,
 } from "./checkout";
 import { processTestTrialSchedule, testTrialScheduleEnabled, trialSchedulePanel } from "./trial-schedule";
 import { stripeTestBillingEnabled } from "./stripe-test-billing";
@@ -44,8 +44,26 @@ export async function getCheckoutPanel(query: { checkout?: string | string[]; at
     if (result.error) throw new CheckoutError("configuration");
     const parsed = checkoutOffer.parse(result.data);
     if (parsed.status === "disabled") return null;
-    offer = parsed.status === "ready" && parsed.intent === "subscribe_now" && !await immediatePaymentEnabled(admin, subject)
-      ? { status: "ineligible" } : parsed;
+    offer = parsed;
+    if (parsed.status === "ready" && parsed.intent === "subscribe_now") {
+      if (!await immediatePaymentEnabled(admin, subject)) {
+        offer = { status: "ineligible" };
+      } else {
+        try {
+          const registered = await admin.rpc("get_test_billing_portal_subject", subject);
+          if (registered.error) throw new CheckoutError("temporary");
+          if (registered.data !== null) {
+            const { customer, paid } = z.object({
+              customer: z.string().regex(/^cus_[a-zA-Z0-9]+$/), paid: z.boolean(),
+            }).parse(registered.data);
+            if (paid) offer = { status: "existing" };
+            else if (await hasBlockingTestStripeContract(await stripeTestClient(config), customer)) offer = { status: "pending" };
+          }
+        } catch {
+          offer = { status: "configuration" };
+        }
+      }
+    }
   } catch {
     // Keep the account page available during application/SQL rollout.
     return null;

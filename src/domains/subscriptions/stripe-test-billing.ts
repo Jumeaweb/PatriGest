@@ -114,10 +114,12 @@ export async function verifyAndProjectPaidInvoice(admin: Admin, stripe: Provider
   }
   const charge = await stripe.charges.retrieve(chargeId);
   if (charge.id !== chargeId || charge.livemode !== false || ref(charge.customer) !== event.customer
-    || ref(charge.payment_intent) !== intentId || !charge.paid || !charge.captured || charge.disputed
-    || charge.refunded || charge.amount_refunded !== 0 || charge.currency !== "eur" || charge.amount_captured !== source.cents) {
+    || ref(charge.payment_intent) !== intentId || !charge.paid || !charge.captured
+    || charge.currency !== "eur" || charge.amount_captured !== source.cents) {
     return "PAYMENT_NOT_ADMISSIBLE";
   }
+  if (charge.disputed) return "PAYMENT_DISPUTED";
+  if (charge.refunded || charge.amount_refunded !== 0) return "PAYMENT_NOT_ADMISSIBLE";
   const cancel = subscription.cancel_at ?? (subscription.cancel_at_period_end ? item.current_period_end : null);
   const result = await admin.rpc("project_test_stripe_invoice", { p_account: account, p_event: event.id, p_lease: event.lease,
     p_proof: { attempt: source.attempt, session: source.session, schedule: scheduleId ?? null, price: source.price,

@@ -15,6 +15,7 @@ const subjectSchema = z.object({
   paid: z.boolean(), paymentFailed: z.boolean(),
 });
 export type BillingAccount = Omit<z.infer<typeof subjectSchema>, "customer">;
+export type BillingAccountResult = BillingAccount | "unavailable" | null;
 export type BillingInvoice = {
   id: string; created: number; number: string | null; amount: number; status: string;
   invoiceUrl: string | null; receiptUrl: string | null;
@@ -32,14 +33,15 @@ async function billingSubject() {
   return { subject: subjectSchema.parse(result.data), key, account };
 }
 
-export async function getBillingAccount(): Promise<BillingAccount | null> {
+export async function getBillingAccount(): Promise<BillingAccountResult> {
   try {
     const config = await billingSubject();
     if (!config) return null;
     const { cycle, cents, paidUntil, nextAt, cancelAt, paid, paymentFailed } = config.subject;
     return { cycle, cents, paidUntil, nextAt, cancelAt, paid, paymentFailed };
   } catch {
-    return null;
+    console.warn("STRIPE_TEST_BILLING_ACCOUNT_READ_FAILED");
+    return "unavailable";
   }
 }
 

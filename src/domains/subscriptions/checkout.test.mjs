@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { beginCheckout, checkoutCycle, checkoutReturnStatus } from "./checkout.ts";
+import { beginCheckout, checkoutCycle, checkoutOffer, checkoutReturnStatus, hasBlockingTestStripeContract } from "./checkout.ts";
 
 const now = Date.parse("2026-12-01T10:00:00Z");
 const id = "40ff84ca-b5dc-4a47-94a9-585859762c76";
@@ -57,6 +57,20 @@ function harness({ setup = false, cycle = "monthly", status, compatible = true, 
   };
   return { attempt, session, calls, provider, run: () => beginCheckout(provider, store, now) };
 }
+
+test("une nouvelle consultation sans paramètres de retour détecte le contrat Stripe et interdit une seconde session", async () => {
+  const f = harness();
+  f.provider.subscriptions.list = async ({ customer }) => {
+    assert.equal(customer, f.attempt.stripeCustomer);
+    return { data: [{ status: "active" }], has_more: false };
+  };
+  for (let visit = 0; visit < 2; visit++) {
+    const status = await hasBlockingTestStripeContract(f.provider, f.attempt.stripeCustomer) ? "pending" : "ready";
+    assert.deepEqual(checkoutOffer.parse({ status }), { status: "pending" });
+  }
+  await assert.rejects(f.run, { issue: "existing" });
+  assert.equal(f.calls.sessions.length, 0);
+});
 
 test("souscrit avec le prix serveur mensuel ou annuel, sans période d’essai Stripe", async () => {
   assert.equal(checkoutCycle.safeParse("price_arbitraire").success, false);

@@ -19,6 +19,7 @@ import { getAccountData } from "@/domains/account/services";
 import { getCheckoutPanel } from "@/domains/subscriptions/checkout-service";
 import { getBillingAccount, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
 import { getOwnedDossierCapacity, getOwnedDossierQuotaGate } from "@/domains/subscriptions/services";
+import { DossierCapacityServiceError } from "@/domains/subscriptions/dossier-capacity";
 import { getCurrentAccountTrialState } from "@/domains/trials/services";
 import { getSubscriptionLifecycle } from "@/domains/subscriptions/subscription-lifecycle-service";
 import { SubscriptionLifecycleNotice } from "@/domains/account/components/subscription-lifecycle-notice";
@@ -55,8 +56,13 @@ export default async function AccountPage({
   if (accessContext && shouldLoadOwnedDossierCapacity(accessContext) && !commercialAccessSuspended) {
     try {
       dossierCapacity = { status: "ready", capacity: await getOwnedDossierCapacity() };
-    } catch {
-      dossierCapacity = { status: "error" };
+    } catch (error) {
+      if (error instanceof DossierCapacityServiceError && error.code === "subscription_missing") {
+        dossierCapacity = { status: "error", message: error.message, reason: "subscription_missing" };
+      } else {
+        console.warn("ACCOUNT_DOSSIER_CAPACITY_READ_FAILED");
+        dossierCapacity = { status: "error" };
+      }
     }
   }
 

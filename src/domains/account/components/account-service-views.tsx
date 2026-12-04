@@ -8,13 +8,13 @@ import { checkoutMessages, type CheckoutCycle, type CheckoutOffer, type Checkout
 import { AccountCheckoutForm } from "./account-checkout-form";
 import { AccountTrialSchedule } from "./account-trial-schedule";
 import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
-import type { BillingAccount, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
+import type { BillingAccountResult, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
 import { AccountBillingPortal, AccountBillingRefresh } from "./account-billing-controls";
 
 const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
   open: "La session Stripe est toujours ouverte. Vous pouvez la reprendre avec la même périodicité.",
   abandoned: "Vous avez quitté Stripe. Sélectionnez la même périodicité pour reprendre, ou relancez la demande si la session a expiré.",
-  pending: "Votre retour de Stripe a été reçu. La vérification du paiement et des droits reste en attente.",
+  pending: "Votre souscription Stripe est en cours de vérification. La confirmation peut prendre quelques minutes. Aucun nouveau paiement n’est nécessaire.",
   setup_pending: "La saisie du moyen de paiement est terminée dans Stripe. La planification du premier prélèvement reste en attente. Votre essai continue.",
   invalid: "Cette tentative Stripe est introuvable pour votre compte.",
   unavailable: "Impossible de vérifier l’état de cette tentative Stripe pour le moment.",
@@ -23,14 +23,19 @@ const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
 const billingDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
 const billingAmount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 
-export function AccountSubscriptionView({ dossierCapacity, trialState, checkout, billing, lifecycleSuspensionShown }: {
+export function AccountSubscriptionView({ dossierCapacity, trialState, checkout, billing: billingResult, lifecycleSuspensionShown }: {
   dossierCapacity: AccountDossierCapacityResult | null;
   trialState: AccountTrialState;
   checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null; schedule?: TrialSchedulePanel | null; selectedCycle?: CheckoutCycle } | null;
-  billing?: BillingAccount | null;
+  billing?: BillingAccountResult;
   lifecycleSuspensionShown?: boolean;
 }) {
   const offer = checkout?.offer;
+  const billing = billingResult === "unavailable" ? null : billingResult;
+  const billingUnavailable = billingResult === "unavailable";
+  const paymentPending = offer?.status === "pending" || checkout?.returned === "pending";
+  const capacityAwaitingPayment = paymentPending && dossierCapacity?.status === "error"
+    && dossierCapacity.reason === "subscription_missing";
   return <AccountServicePanel icon={CreditCard} title="Abonnement" description={checkout
     ? "Souscription Essentiel en environnement Stripe de test."
     : "Les abonnements PatriGest ne sont pas encore disponibles."}>
@@ -42,21 +47,23 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
         ? <p>Votre abonnement prendra fin le {billingDate.format(new Date(billing.cancelAt))}. Vos droits restent valables jusqu’à la fin de la période payée.</p>
         : billing.nextAt && <p>Prochaine échéance prévue le {billingDate.format(new Date(billing.nextAt))}.</p>}
     </section>}
-    {!billing?.paid && !checkout?.schedule && <AvailabilityNotice>{trialState.state === "subscribed"
+    {billingUnavailable && !paymentPending && <AvailabilityNotice>Impossible de vérifier l’état de votre abonnement pour le moment.</AvailabilityNotice>}
+    {!billingUnavailable && !billing?.paid && !paymentPending && !checkout?.schedule && <AvailabilityNotice>{trialState.state === "subscribed"
       ? "Un abonnement actif couvre actuellement votre accès. Aucun détail de paiement ou de renouvellement non vérifié n’est affiché."
       : (offer?.status === "ready" && offer.conversion) || offer?.status === "trial_assignment"
         ? "Votre attribution administrative gratuite est actuellement en vigueur."
         : "Vous n’avez pas de période payée confirmée."}</AvailabilityNotice>}
     {billing && <AccountBillingPortal />}
     {billing?.paymentFailed && <p role="status" className="mt-3 text-sm text-amber-900">Stripe indique un échec du dernier paiement. Vous pouvez vérifier votre moyen de paiement dans le portail.</p>}
-    {!billing?.paymentFailed && !billing?.paid && checkout?.returned && !(checkout.returned === "setup_pending" && checkout.schedule?.state === "scheduled")
+    {!billing?.paid && paymentPending && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages.pending}</p>}
+    {!paymentPending && !billing?.paymentFailed && !billing?.paid && checkout?.returned && !(checkout.returned === "setup_pending" && checkout.schedule?.state === "scheduled")
       && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages[checkout.returned]}</p>}
-    {!billing?.paid && checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} />}
-    <AccountBillingRefresh active={!billing?.paid && (checkout?.returned === "pending"
+    {!paymentPending && !billing?.paid && checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} />}
+    <AccountBillingRefresh active={!billing?.paid && (paymentPending
       || (checkout?.schedule ? ["verifying_setup", "awaiting_payment", "cancel_pending"].includes(checkout.schedule.state)
         : checkout?.returned === "setup_pending"))} />
-    {offer && offer.status !== "ready" && <p role="status" className="mt-3 text-sm text-slate-700">{checkoutMessages[offer.status]}</p>}
-    {dossierCapacity && <AccountDossierCapacity result={dossierCapacity} />}
+    {offer && offer.status !== "ready" && offer.status !== "pending" && <p role="status" className="mt-3 text-sm text-slate-700">{checkoutMessages[offer.status]}</p>}
+    {dossierCapacity && !capacityAwaitingPayment && <AccountDossierCapacity result={dossierCapacity} />}
     <div className="mt-5 grid gap-3 lg:grid-cols-3">
       {PRICING_PLANS.map((plan) => {
         const unavailable = plan.subscriptionAvailability === "planned";
@@ -68,7 +75,7 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
           <p className="mt-2 text-xl font-bold">{plan.monthlyPrice} €<span className="text-xs font-semibold text-[#64748B]">/mois</span></p>
           <p className={`mt-1 text-sm font-semibold ${unavailable ? "text-slate-500" : "text-brand-accent"}`}>ou {plan.annualPrice} €/an</p>
           <p className="mt-3 text-xs leading-5 text-[#64748B]">2 dossiers actifs inclus.</p>
-          {plan.id === "essential" && offer?.status === "ready" && !billing?.paid && checkout?.returned !== "pending"
+          {plan.id === "essential" && offer?.status === "ready" && !billingUnavailable && !billing?.paid && !paymentPending
             && (!checkout?.schedule || ["session_open", "canceled"].includes(checkout.schedule.state))
             && <AccountCheckoutForm offer={offer} selectedCycle={checkout?.selectedCycle} />}
           {unavailable && <p className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">Cette formule sera proposée ultérieurement.</p>}
@@ -138,7 +145,10 @@ export function AccountInvoicesView({ invoices }: { invoices?: Awaited<ReturnTyp
   </AccountServicePanel>;
 }
 
-export function AccountCancellationView({ billing }: { billing?: BillingAccount | null }) {
+export function AccountCancellationView({ billing }: { billing?: BillingAccountResult }) {
+  if (billing === "unavailable") return <AccountServicePanel icon={Archive} title="Résiliation" description="Gérez l’arrêt du renouvellement dans le portail Stripe.">
+    <AvailabilityNotice>Impossible de vérifier l’état de votre abonnement pour le moment.</AvailabilityNotice>
+  </AccountServicePanel>;
   if (billing) return <AccountServicePanel icon={Archive} title="Résiliation" description="Gérez l’arrêt du renouvellement dans le portail Stripe.">
     {billing.cancelAt && <p className="mt-3 text-sm">Résiliation programmée le {billingDate.format(new Date(billing.cancelAt))}.</p>}
     <AccountBillingPortal />

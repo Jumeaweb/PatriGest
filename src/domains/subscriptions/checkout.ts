@@ -10,7 +10,7 @@ const date = z.iso.datetime({ offset: true });
 export const checkoutOffer = z.discriminatedUnion("status", [
   z.object({ status: z.literal("ready"), intent, scheduledFor: date.nullable(),
     conversion: z.boolean(), version: z.string().regex(/^[0-9a-f]{32}$/), cycles: z.array(checkoutCycle).min(1) }),
-  z.object({ status: z.enum(["disabled", "existing", "capacity", "trial_assignment", "ineligible", "configuration"]) }),
+  z.object({ status: z.enum(["disabled", "existing", "capacity", "trial_assignment", "ineligible", "configuration", "pending"]) }),
 ]);
 export type CheckoutOffer = z.infer<typeof checkoutOffer>;
 
@@ -117,6 +117,18 @@ async function recoverSession(stripe: CheckoutProvider, attempt: Attempt) {
   return found[0];
 }
 
+export async function hasBlockingTestStripeContract(
+  stripe: Pick<CheckoutProvider, "subscriptions" | "subscriptionSchedules">,
+  customer: string,
+) {
+  const [subscriptions, schedules] = await Promise.all([
+    stripe.subscriptions.list({ customer, status: "all", limit: 100 }),
+    stripe.subscriptionSchedules.list({ customer, scheduled: true, limit: 1 }),
+  ]);
+  return subscriptions.has_more || subscriptions.data.some(s => s.status !== "canceled" && s.status !== "incomplete_expired")
+    || schedules.data.length > 0 || schedules.has_more;
+}
+
 export async function beginCheckout(stripe: CheckoutProvider, store: CheckoutStore, now = Date.now()) {
   let reservation = await store.reserve();
   if (reservation.status === "customer") {
@@ -145,12 +157,7 @@ export async function beginCheckout(stripe: CheckoutProvider, store: CheckoutSto
       if (!compatible) throw new CheckoutError("different");
       if (remaining <= 31 * 60_000) throw new CheckoutError("pending");
       await validateCheckoutPrice(stripe, attempt);
-      const [subscriptions, schedules] = await Promise.all([
-        stripe.subscriptions.list({ customer: attempt.stripeCustomer, status: "all", limit: 100 }),
-        stripe.subscriptionSchedules.list({ customer: attempt.stripeCustomer, scheduled: true, limit: 1 }),
-      ]);
-      if (subscriptions.has_more || subscriptions.data.some(s => s.status !== "canceled" && s.status !== "incomplete_expired")
-        || schedules.data.length || schedules.has_more) throw new CheckoutError("existing");
+      if (await hasBlockingTestStripeContract(stripe, attempt.stripeCustomer)) throw new CheckoutError("existing");
       session = await stripe.checkout.sessions.create(sessionParams(attempt), { idempotencyKey: attempt.key });
     }
   }

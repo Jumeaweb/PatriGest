@@ -91,6 +91,13 @@ test("un statut commercial Stripe actif ne suffit pas et une ancienne facture ne
   assert.equal(f.calls.length, 1);
 });
 
+test("identifie un litige sur le premier paiement sans créer de période payée", async () => {
+  const f = fixture();
+  f.charge.disputed = true;
+  assert.equal(await f.run(), "PAYMENT_DISPUTED");
+  assert.deepEqual(f.calls.map(([rpc]) => rpc), ["get_test_billing_contract_source"]);
+});
+
 test("isole un client étranger et laisse une facture désordonnée en reprise", async () => {
   const f = fixture();
   f.subscription.customer = "cus_wrong";
