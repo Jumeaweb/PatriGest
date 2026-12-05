@@ -10,6 +10,19 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.7",
+    date: "2026-12-05",
+    title: "Qualification des abonnements et supervision technique",
+    summary: "Cette version confirme le fonctionnement des abonnements en environnement Stripe Test et facilite le suivi des anomalies techniques dans l’administration. La commercialisation reste désactivée.",
+    changes: [
+      "Validation en Stripe Test du premier prélèvement automatique et des renouvellements mensuels et annuels.",
+      "Vérification en Stripe Test du maintien des droits pendant 14 jours en cas d’impayé, puis de la suspension et de la réactivation après un paiement admissible.",
+      "Vérification qu’une ancienne facture payée après la résiliation ne réactive pas les droits et qu’un prélèvement tardif après une annulation enregistrée à temps est remboursé intégralement.",
+      "Nouvelle synthèse des anomalies techniques dans le tableau de bord administratif et compteur des anomalies à examiner dans le menu Infrastructure.",
+      "Qualification des anomalies avec un commentaire obligatoire et conservation de la date, de l’auteur et de l’environnement de l’examen lorsqu’il s’applique.",
+    ],
+  },
+  {
     version: "0.9.6",
     date: "2026-12-05",
     title: "Suivi des abonnements et des incidents de paiement",
