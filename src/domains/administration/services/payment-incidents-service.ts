@@ -26,6 +26,23 @@ const incidentOverview = z.object({
 });
 export type PaymentIncidentOverview = z.infer<typeof incidentOverview>;
 
+const incidentCounts = z.object({
+  total: z.number().int().nonnegative(),
+  actionRequired: z.number().int().nonnegative(),
+  inProgress: z.number().int().nonnegative(),
+  resolved: z.number().int().nonnegative(),
+}).refine(counts => counts.total === counts.actionRequired + counts.inProgress + counts.resolved);
+
+const incidentSummary = z.object({ test: incidentCounts, live: incidentCounts });
+export type PaymentIncidentSummaryData = z.infer<typeof incidentSummary>;
+
+export const getPaymentIncidentSummary = cache(async () => {
+  const { supabase } = await requirePlatformAdministrator();
+  const result = await supabase.rpc("get_administrative_payment_incident_summary");
+  if (result.error) throw new Error("PAYMENT_INCIDENT_SUMMARY_UNAVAILABLE");
+  return incidentSummary.parse(result.data);
+});
+
 export const getPaymentIncidents = cache(async (filter: IncidentFilter = "all", mode: IncidentMode = "all", page = 1, review?: string) => {
   const { supabase } = await requirePlatformAdministrator();
   const result = await supabase.rpc("get_administrative_payment_incidents", { p_filter: filter, p_mode: mode, p_page: page, ...(review && { p_review: review }) });

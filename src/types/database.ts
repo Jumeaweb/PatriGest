@@ -480,6 +480,7 @@ export type Database = {
         Returns: boolean;
       };
       list_test_payment_incidents: { Args: Record<string, never>; Returns: Json };
+      get_administrative_payment_incident_summary: { Args: Record<string, never>; Returns: Json };
       get_administrative_payment_incidents: {
         Args: { p_filter?: string; p_mode?: string; p_page?: number; p_review?: string }; Returns: Json;
       };

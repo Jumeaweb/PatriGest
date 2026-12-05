@@ -1,7 +1,7 @@
 import { PrivateNavigation, type PrivateDossierContext, type PrivateSection } from "@/components/layout/private-navigation";
 import { ReleaseNotice } from "@/components/releases/release-notice";
 import { getPrivateAccessContext } from "@/domains/administration/services/private-access-context";
-import { getPaymentIncidents } from "@/domains/administration/services/payment-incidents-service";
+import { getPaymentIncidentSummary } from "@/domains/administration/services/payment-incidents-service";
 import { getAuthenticatedUser } from "@/domains/protected-persons/services/authenticated-user";
 import { APP_VERSION } from "@/lib/app";
 import { LATEST_RELEASE } from "@/lib/releases";
@@ -14,7 +14,7 @@ export async function PrivateShell({ children, current, dossier }: { children: R
   ]);
   if (error) throw new Error("Impossible de vérifier la version lue.");
   const paymentIncidentCount = accessContext.isPlatformAdmin
-    ? (await getPaymentIncidents("all", "all", 1).catch(() => null))?.counts.decision : undefined;
+    ? (await getPaymentIncidentSummary().catch(() => null))?.test.actionRequired : undefined;
   const showReleaseNotice = profile?.last_seen_version !== APP_VERSION;
   let navigationDossier = dossier;
   if (dossier && !dossier.accessRole) {

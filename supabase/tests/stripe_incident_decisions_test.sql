@@ -113,6 +113,48 @@ select extensions.is(public.get_administrative_payment_incidents('all','live',1)
 select extensions.ok(not has_function_privilege('authenticated','public.claim_payment_incident_notifications(text)','execute'),'browser accounts cannot claim email jobs');
 select set_config('request.jwt.claim.sub','',true);
 
+select extensions.is(pg_temp.incident_with_details('evt_SummaryOpen','charge.dispute.created','du_SummaryOpen',
+  'dispute','open','needs_response',0,200,now()+interval '1 day',now()),'INCIDENT_RECORDED','records an incident in progress');
+select set_config('request.jwt.claim.sub',pg_temp.fixture_id('subscriber')::text,true);
+select extensions.throws_ok('select public.get_administrative_payment_incident_summary()', '42501',
+  'Accès administrateur requis.','non administrators cannot read the summary');
+select extensions.ok(not has_function_privilege('anon','public.get_administrative_payment_incident_summary()','execute'),
+  'anonymous users cannot call the summary');
+select set_config('request.jwt.claim.sub',pg_temp.fixture_id('admin')::text,true);
+select extensions.is(public.get_administrative_payment_incident_summary()->'test',
+  '{"total":7,"actionRequired":3,"inProgress":1,"resolved":3}'::jsonb,
+  'latest observations partition distinct incidents into actionable, open and resolved');
+select extensions.is(public.get_administrative_payment_incident_summary()->'test'->>'actionRequired',
+  public.get_administrative_payment_incidents('decision','test',1)->>'total',
+  'the summary decision count agrees with the detailed list');
+select extensions.is(public.get_administrative_payment_incident_summary()->'live',
+  '{"total":0,"actionRequired":0,"inProgress":0,"resolved":0}'::jsonb,
+  'empty production returns zeroes and excludes all Test incidents');
+
+insert into public.billing_stripe_contexts(id,stripe_account_id,mode)
+values(pg_temp.fixture_id('summary-live'),'acct_SummaryLive','live');
+insert into public.billing_customers(id,context_id,owner_id,stripe_customer_id)
+values(pg_temp.fixture_id('live-customer'),pg_temp.fixture_id('summary-live'),pg_temp.fixture_id('subscriber'),'cus_SummaryLive');
+insert into public.billing_price_mappings(id,context_id,stripe_price_id,plan_key,billing_cycle,currency,amount_cents)
+values(pg_temp.fixture_id('live-price'),pg_temp.fixture_id('summary-live'),'price_SummaryLive','essential','monthly','eur',300);
+insert into public.billing_subscriptions(id,context_id,billing_customer_id,price_mapping_id,stripe_subscription_id,stripe_status,started_at)
+values(pg_temp.fixture_id('live-subscription'),pg_temp.fixture_id('summary-live'),pg_temp.fixture_id('live-customer'),
+  pg_temp.fixture_id('live-price'),'sub_SummaryLive','active',now()-interval '1 day');
+insert into public.billing_invoice_periods(id,context_id,billing_subscription_id,price_mapping_id,stripe_invoice_id,
+  billing_reason,stripe_status,billed_from,billed_until,currency,amount_due_cents,stripe_reported_paid_at,
+  payment_evidence,payment_verified_at,stripe_payment_intent_id)
+values(pg_temp.fixture_id('live-invoice'),pg_temp.fixture_id('summary-live'),pg_temp.fixture_id('live-subscription'),
+  pg_temp.fixture_id('live-price'),'in_SummaryLive','initial','paid',now()-interval '1 day',now()+interval '29 days',
+  'eur',300,now()-interval '1 day','stripe_verified',now()-interval '1 day','pi_SummaryLive');
+insert into public.billing_stripe_events(context_id,stripe_event_id,event_type,stripe_object_id,state,stripe_created_at,processed_at)
+values(pg_temp.fixture_id('summary-live'),'evt_SummaryLive','charge.dispute.created','du_SummaryOpen','processed',now(),now());
+insert into billing_internal.payment_incident_reviews(context_id,stripe_event_id,invoice_id,stripe_object_id,category)
+values(pg_temp.fixture_id('summary-live'),'evt_SummaryLive',pg_temp.fixture_id('live-invoice'),'du_SummaryOpen','dispute_open');
+select extensions.is(public.get_administrative_payment_incident_summary(),
+  '{"test":{"total":7,"actionRequired":3,"inProgress":1,"resolved":3},"live":{"total":1,"actionRequired":0,"inProgress":1,"resolved":0}}'::jsonb,
+  'the same object identifier in different environments is counted separately');
+select set_config('request.jwt.claim.sub','',true);
+
 create function pg_temp.decide(event text, kind text, status text, amount bigint)
 returns boolean language sql as $$
   select public.decide_test_payment_incident(r.id,pg_temp.fixture_id('admin'),'suspend','preuve vérifiée',
