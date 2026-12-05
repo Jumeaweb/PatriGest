@@ -508,6 +508,7 @@ export type Database = {
       remember_test_trial_cancel_subscription: { Args: { p_account: string; p_attempt: string; p_lease: string; p_subscription: string }; Returns: boolean };
       finish_lifecycle_erasure_dispatch: { Args: { p_job: string; p_token: string; p_outcome: string }; Returns: boolean };
       get_billing_operations_health: { Args: Record<string, never>; Returns: Json };
+      review_billing_operation_anomaly: { Args: { p_anomaly_id: string; p_comment: string }; Returns: boolean };
       list_sealed_lifecycle_erasure_objects: {
         Args: { p_job: string; p_token: string }; Returns: { bucket: string; path: string }[];
       };

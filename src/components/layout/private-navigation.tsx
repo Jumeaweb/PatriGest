@@ -12,9 +12,9 @@ import { APP_NAME, APP_VERSION } from "@/lib/app";
 export type PrivateSection = "dashboard" | "dossiers" | "settings" | "account" | "administration" | "administration-requests" | "administration-users" | "administration-communications" | "administration-payment-incidents" | "administration-infrastructure" | "history";
 export type DossierSection = "dashboard" | "patrimony" | "overview" | "accounts" | "operations" | "periods" | "access" | "properties" | "debts" | "reports";
 export type PrivateDossierContext = { id: string; name: string; current: DossierSection; accessRole?: "owner" | "manager" | "read_only" };
-type NavigationItem = { label: string; href: string; icon: LucideIcon; active: boolean; count?: number };
+type NavigationItem = { label: string; href: string; icon: LucideIcon; active: boolean; count?: number; countLabel?: string };
 
-export function PrivateNavigation({ current, dossier, isPlatformAdmin = false, paymentIncidentCount }: { current: PrivateSection; dossier?: PrivateDossierContext; isPlatformAdmin?: boolean; paymentIncidentCount?: number }) {
+export function PrivateNavigation({ current, dossier, isPlatformAdmin = false, paymentIncidentCount, infrastructureCount }: { current: PrivateSection; dossier?: PrivateDossierContext; isPlatformAdmin?: boolean; paymentIncidentCount?: number; infrastructureCount?: number }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -25,7 +25,7 @@ export function PrivateNavigation({ current, dossier, isPlatformAdmin = false, p
     { label: "Comptes utilisateurs", href: "/administration/utilisateurs", icon: Users, active: current === "administration-users" },
     { label: "Communication utilisateurs", href: "/administration/communication", icon: Megaphone, active: current === "administration-communications" },
     { label: "Incidents de paiement", href: "/administration/incidents-paiement", icon: CreditCard, active: current === "administration-payment-incidents", count: paymentIncidentCount },
-    { label: "Infrastructure", href: "/administration/infrastructure", icon: ServerCog, active: current === "administration-infrastructure" },
+    { label: "Infrastructure", href: "/administration/infrastructure", icon: ServerCog, active: current === "administration-infrastructure", count: infrastructureCount, countLabel: "anomalies techniques à examiner" },
   ] : [
     { label: "Tableau de bord", href: "/tableau-de-bord", icon: LayoutDashboard, active: current === "dashboard" },
     { label: "Dossiers", href: "/dossiers", icon: FolderOpen, active: current === "dossiers" && !dossier },
@@ -109,4 +109,4 @@ function LogoutSubmitButton() {
 }
 
 function NavigationGroup({ label, items, onNavigate }: { label: string; items: NavigationItem[]; onNavigate: () => void }) { return <div><p className={`px-3 text-xs font-bold uppercase tracking-[0.12em] ${label === "Administration" ? "text-red-700" : "text-brand-foreground/65"}`}>{label}</p><div className="mt-2 space-y-1"><NavigationLinks items={items} onNavigate={onNavigate} /></div></div>; }
-function NavigationLinks({ items, onNavigate }: { items: NavigationItem[]; onNavigate: () => void }) { return items.map((item) => { const Icon = item.icon; return <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={item.active ? "page" : undefined} className={`focus-ring flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${item.active ? "bg-white/80 text-brand-foreground ring-1 ring-brand-gold/70" : "text-brand-foreground/80 hover:bg-white/35 hover:text-brand-foreground"}`}><Icon aria-hidden="true" className="shrink-0" size={18} /><span>{item.label}</span>{Boolean(item.count) && <span className="ml-auto shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-950" aria-label={`${item.count} incidents nécessitant une décision`}>{item.count}</span>}</Link>; }); }
+function NavigationLinks({ items, onNavigate }: { items: NavigationItem[]; onNavigate: () => void }) { return items.map((item) => { const Icon = item.icon; return <Link key={item.href} href={item.href} onClick={onNavigate} aria-current={item.active ? "page" : undefined} className={`focus-ring flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition-colors ${item.active ? "bg-white/80 text-brand-foreground ring-1 ring-brand-gold/70" : "text-brand-foreground/80 hover:bg-white/35 hover:text-brand-foreground"}`}><Icon aria-hidden="true" className="shrink-0" size={18} /><span>{item.label}</span>{Boolean(item.count) && <span className="ml-auto shrink-0 rounded-full bg-orange-100 px-2 py-0.5 text-xs text-orange-950" aria-label={`${item.count} ${item.countLabel ?? "incidents nécessitant une décision"}`}>{item.count}</span>}</Link>; }); }

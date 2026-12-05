@@ -179,7 +179,7 @@ test("la synthèse du tableau de bord partage le compteur Test du menu et distin
   const shell = read("../../components/layout/private-shell.tsx");
   const card = read("./components/payment-incident-summary.tsx");
   assert.match(dashboard, /<PaymentIncidentSummary summary=\{incidentSummary\}/);
-  assert.match(shell, /getPaymentIncidentSummary\(\).*\.test\.actionRequired/);
+  assert.match(shell, /\[incidentSummary, operationsHealth\][\s\S]*?getPaymentIncidentSummary\(\)[\s\S]*?paymentIncidentCount = incidentSummary\?\.test\.actionRequired/);
   assert.match(card, /Stripe Test/);
   assert.match(card, /Stripe Production/);
   assert.match(card, /summary\[key\]\[metric.key\]/);

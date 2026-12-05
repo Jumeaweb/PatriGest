@@ -1,6 +1,8 @@
 import { PrivateNavigation, type PrivateDossierContext, type PrivateSection } from "@/components/layout/private-navigation";
 import { ReleaseNotice } from "@/components/releases/release-notice";
 import { getPrivateAccessContext } from "@/domains/administration/services/private-access-context";
+import { countBillingOperationReviews, infrastructureBadgeCount } from "@/domains/administration/billing-operations-health";
+import { getBillingOperationsHealth } from "@/domains/administration/services/infrastructure-service";
 import { getPaymentIncidentSummary } from "@/domains/administration/services/payment-incidents-service";
 import { getAuthenticatedUser } from "@/domains/protected-persons/services/authenticated-user";
 import { APP_VERSION } from "@/lib/app";
@@ -13,8 +15,12 @@ export async function PrivateShell({ children, current, dossier }: { children: R
     getPrivateAccessContext(),
   ]);
   if (error) throw new Error("Impossible de vérifier la version lue.");
-  const paymentIncidentCount = accessContext.isPlatformAdmin
-    ? (await getPaymentIncidentSummary().catch(() => null))?.test.actionRequired : undefined;
+  const [incidentSummary, operationsHealth] = accessContext.isPlatformAdmin
+    ? await Promise.all([getPaymentIncidentSummary().catch(() => null), getBillingOperationsHealth()])
+    : [null, null];
+  const paymentIncidentCount = incidentSummary?.test.actionRequired;
+  const infrastructureCount = infrastructureBadgeCount(operationsHealth?.anomalies
+    ? countBillingOperationReviews(operationsHealth.anomalies).toReview : undefined);
   const showReleaseNotice = profile?.last_seen_version !== APP_VERSION;
   let navigationDossier = dossier;
   if (dossier && !dossier.accessRole) {
@@ -24,7 +30,7 @@ export async function PrivateShell({ children, current, dossier }: { children: R
   }
 
   return <div className="min-h-screen bg-brand-background lg:flex">
-    <PrivateNavigation current={current} dossier={navigationDossier} isPlatformAdmin={accessContext.isPlatformAdmin} paymentIncidentCount={paymentIncidentCount} />
+    <PrivateNavigation current={current} dossier={navigationDossier} isPlatformAdmin={accessContext.isPlatformAdmin} paymentIncidentCount={paymentIncidentCount} infrastructureCount={infrastructureCount} />
     <div className="min-w-0 flex-1">
       {showReleaseNotice && <ReleaseNotice release={LATEST_RELEASE} />}
       <main className="private-content mx-auto w-full max-w-7xl px-5 py-8 sm:px-8 sm:py-10 xl:px-10">{children}</main>
