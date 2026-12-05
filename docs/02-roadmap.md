@@ -240,6 +240,10 @@ Contrôle de sécurité à réaliser avant commercialisation. Étudier une défe
 - Analyser la concurrence entre la création de dépendances et la suppression, puis définir les exigences de traçabilité.
 - Prévoir des tests de non-régression pour les refus, la concurrence, les purges légitimes et la conservation de l’audit.
 
+## PAT-UX-02 — Harmonisation des messages
+
+Harmoniser les couleurs des messages de PatriGest sur ordinateur et mobile. Utiliser le bleu pour les informations, l’orange pour l’attente et la vigilance, le vert pour les confirmations et le rouge pour les erreurs. Associer la couleur à un libellé et, si nécessaire, à une icône. Vérifier les contrastes et les annonces accessibles.
+
 ---
 
 # Ã‰volutions futures

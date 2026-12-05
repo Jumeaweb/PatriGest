@@ -10,6 +10,19 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.6",
+    date: "2026-12-05",
+    title: "Suivi des abonnements et des incidents de paiement",
+    summary: "Cette version clarifie le suivi des souscriptions et facilite le traitement administratif des remboursements et des litiges. Le parcours de facturation reste en environnement Test. La commercialisation et les alertes automatiques restent désactivées.",
+    changes: [
+      "Affichage plus visible des souscriptions en cours de vérification, y compris après reconnexion, avec prévention d’une nouvelle souscription pendant l’attente.",
+      "Nouvelle page Incidents de paiement dans l’administration, avec filtres, compteur de décisions et distinction entre Test et Production.",
+      "Suivi des remboursements et des litiges en environnement Test, avec le montant de l’incident et l’échéance de réponse lorsqu’elle est disponible.",
+      "Maintien ou suspension des droits sur décision administrative motivée et conservée dans l’historique.",
+      "Préparation des alertes administratives et des rappels avant échéance, avec un suivi des envois et une protection contre les doublons.",
+    ],
+  },
+  {
     version: "0.9.5",
     date: "2026-12-03",
     title: "Abonnements et facturation Stripe",

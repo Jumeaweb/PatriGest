@@ -480,6 +480,15 @@ export type Database = {
         Returns: boolean;
       };
       list_test_payment_incidents: { Args: Record<string, never>; Returns: Json };
+      get_administrative_payment_incidents: {
+        Args: { p_filter?: string; p_mode?: string; p_page?: number; p_review?: string }; Returns: Json;
+      };
+      claim_payment_incident_notifications: { Args: { p_recipient: string }; Returns: Json };
+      record_test_payment_incident_details: {
+        Args: { p_account: string; p_event: string; p_lease: string; p_intent: string; p_kind: string;
+          p_status: string; p_refunded: number; p_captured: number; p_amount: number;
+          p_stripe_reason: string | null; p_stripe_status: string; p_reply_by: string | null }; Returns: string;
+      };
       reserve_lifecycle_erasure_review: { Args: { p_job: string }; Returns: Json };
       finish_lifecycle_erasure_review: { Args: { p_job: string; p_lease: string }; Returns: boolean };
       lifecycle_erasure_recipient: { Args: { p_job: string; p_review_lease: string }; Returns: string | null };

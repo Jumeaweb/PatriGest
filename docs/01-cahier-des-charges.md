@@ -259,6 +259,12 @@ Ces fonctionnalitÃ©s ne font pas partie de la version 1.
 
 ---
 
+## Alertes administratives des incidents de paiement
+
+Le destinataire validé des alertes PatriGest relatives aux incidents de paiement est [support@jumeaweb.fr](mailto:support@jumeaweb.fr). Cette adresse est la valeur par défaut et peut être configurée côté serveur avec `PAYMENT_INCIDENT_NOTIFICATIONS_TO`.
+
+Les envois restent désactivés jusqu’à leur qualification et à leur activation explicite avant commercialisation. Le déploiement de la page Incidents de paiement laisse les envois désactivés.
+
 # 19. Objectif final
 
 CrÃ©er une application de rÃ©fÃ©rence pour la gestion patrimoniale des personnes protÃ©gÃ©es.

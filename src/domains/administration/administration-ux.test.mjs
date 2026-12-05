@@ -15,6 +15,7 @@ const entitlementEditor = read("./components/administration-user-entitlement-edi
 const entitlementActions = read("./administrative-entitlement-actions.ts");
 const communicationPage = read("../../app/administration/communication/page.tsx");
 const infrastructurePage = read("../../app/administration/infrastructure/page.tsx");
+const incidentsPage = read("../../app/administration/incidents-paiement/page.tsx");
 const service = read("./services/administration-service.ts");
 const registrationActions = read("./components/registration-review-actions.tsx");
 const deletion = read("./components/delete-user-button.tsx");
@@ -25,8 +26,8 @@ const administrativeTrialTest = read("../../../supabase/tests/administrative_acc
 const administrativeEntitlementMigration = read("../../../supabase/migrations/20261108110000_expose_administrative_account_entitlement_states.sql");
 const administrativeEntitlementTest = read("../../../supabase/tests/administrative_account_entitlement_states_test.sql");
 
-test("le menu ADMINISTRATION expose les cinq entrées dans l’ordre validé", () => {
-  const labels = ["Tableau de bord", "Inscriptions à valider", "Comptes utilisateurs", "Communication utilisateurs", "Infrastructure"];
+test("le menu ADMINISTRATION place les incidents juste au-dessus d’Infrastructure", () => {
+  const labels = ["Tableau de bord", "Inscriptions à valider", "Comptes utilisateurs", "Communication utilisateurs", "Incidents de paiement", "Infrastructure"];
   let previous = -1;
   for (const label of labels) {
     const index = navigation.indexOf(`label: "${label}"`, previous + 1);
@@ -36,6 +37,11 @@ test("le menu ADMINISTRATION expose les cinq entrées dans l’ordre validé", (
   const adminItems = navigation.slice(navigation.indexOf("isPlatformAdmin ? ["), navigation.indexOf("] : ["));
   assert.doesNotMatch(adminItems, /label: "Administration"/);
   assert.match(navigation, /principalLabel=\{isPlatformAdmin \? "Administration" : "Principal"\}/);
+  assert.match(navigation, /aria-current=\{item\.active \? "page"/);
+  assert.match(navigation, /incidents nécessitant une décision/);
+  assert.match(incidentsPage, /await requirePlatformAdministrator\(\)/);
+  assert.match(incidentsPage, /PaymentIncidentsPanel/);
+  assert.doesNotMatch(infrastructurePage, /PaymentIncidentsPanel/);
 });
 
 test("utilise le menu gauche sans onglets redondants et sans breadcrumb à la racine", () => {

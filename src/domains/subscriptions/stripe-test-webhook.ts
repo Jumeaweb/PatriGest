@@ -224,9 +224,10 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
     if (!billing) return { outcome: "retry", code: "BILLING_REVIEW_DISABLED" };
     const snapshot = await inspectStripePaymentIncident(stripe, work.object, work.customer);
     if (!snapshot) return { outcome: "ignored", code: "INCIDENT_MISMATCH" };
-    const result = await billing.admin.rpc("record_test_payment_incident", {
+    const result = await billing.admin.rpc("record_test_payment_incident_details", {
       p_account: billing.account, p_event: work.id, p_lease: work.lease, p_intent: snapshot.intent,
       p_kind: snapshot.kind, p_status: snapshot.status, p_refunded: snapshot.refunded, p_captured: snapshot.captured,
+      p_amount: snapshot.amount, p_stripe_reason: snapshot.reason, p_stripe_status: snapshot.stripeStatus, p_reply_by: snapshot.replyBy,
     });
     if (result.error || !result.data) return { outcome: "retry", code: "INCIDENT_RECORD_FAILED" };
     return { outcome: result.data === "INVOICE_UNLINKED" ? "retry" : "processed", code: result.data };

@@ -65,6 +65,54 @@ select extensions.is((select count(*) from billing_internal.payment_incident_rev
 select extensions.is((select access_source from public.billing_resolve_entitlements_at(pg_temp.fixture_id('subscriber'),clock_timestamp())),
   'commercial','receiving any incident alone leaves the current paid rights intact');
 
+create function pg_temp.incident_with_details(event_id text, event_type text, object_id text,
+  kind text, status text, stripe_status text, refund bigint, amount bigint, deadline timestamptz, observed timestamptz)
+returns text language plpgsql as $$
+declare lease uuid; outcome text;
+begin
+  perform public.receive_test_stripe_event('acct_IncidentFixture',event_id,event_type,object_id,'cus_IncidentFixture',observed);
+  lease := (public.claim_test_stripe_event('acct_IncidentFixture',event_id)->>'lease')::uuid;
+  outcome := public.record_test_payment_incident_details('acct_IncidentFixture',event_id,lease,'pi_IncidentCurrent',
+    kind,status,refund,300,amount,'fraudulent',stripe_status,deadline);
+  perform public.finish_test_stripe_event('acct_IncidentFixture',event_id,lease,'processed',outcome);
+  return outcome;
+end;
+$$;
+
+select extensions.is(pg_temp.incident_with_details('evt_DisabledNotice','charge.refunded','ch_DisabledNotice',
+  'refund','refund','succeeded',50,50,null,now()-interval '3 minutes'),'INCIDENT_RECORDED','incidents are recorded while notifications are disabled');
+select extensions.is((select count(*) from public.billing_notification_jobs where payment_incident_id is not null),0::bigint,'disabled configuration queues no notification');
+update public.billing_runtime_config set notifications_enabled=true;
+select extensions.is(pg_temp.incident_with_details('evt_NoticeCreated','charge.dispute.created','du_Notice',
+  'dispute','fraud','needs_response',0,250,now()+interval '10 hours',now()-interval '2 minutes'),'INCIDENT_RECORDED','records payment incident details');
+select extensions.is(pg_temp.incident_with_details('evt_NoticeUpdated','charge.dispute.updated','du_Notice',
+  'dispute','fraud','needs_response',0,250,now()+interval '10 hours',now()-interval '1 minute'),'INCIDENT_RECORDED','technical update is still traceable');
+select extensions.is((select count(*) from public.billing_notification_jobs where payment_incident_id is not null),2::bigint,'same status and deadline deduplicate notification and reminder');
+select extensions.is(pg_temp.incident_with_details('evt_NoticeClosed','charge.dispute.closed','du_Notice',
+  'dispute','won','won',0,250,now()+interval '10 hours',now()),'INCIDENT_RECORDED','records the final Stripe status');
+
+create temporary table incident_email_claim as
+select item from jsonb_array_elements(public.claim_payment_incident_notifications('fixture@example.test')) as x(item);
+select extensions.is((select count(*) from incident_email_claim),2::bigint,'opening and outcome emails are reserved but closed dispute reminder is canceled');
+select extensions.is((select state from public.billing_notification_jobs where notification_code='payment_reply_reminder'),
+  'canceled','reminder is stale immediately after closure');
+select extensions.ok((select bool_and(public.finish_subscription_lifecycle_notification((item->>'id')::uuid,(item->>'lease')::uuid,false))
+  from incident_email_claim),'existing queue finalizer retries both notices');
+update public.billing_notification_jobs set due_at=clock_timestamp() where payment_incident_id is not null and state='retry';
+select extensions.ok((select bool_and(retry->>'key'=c.item->>'key' and retry->>'email'='fixture@example.test')
+  from jsonb_array_elements(public.claim_payment_incident_notifications('other@example.test')) retry
+  join incident_email_claim c on retry->>'id'=c.item->>'id'),'retry keeps idempotency key and recipient');
+update public.billing_runtime_config set notifications_enabled=false;
+select extensions.is(jsonb_array_length(public.claim_payment_incident_notifications('fixture@example.test')),0,'claim is disabled by the global flag');
+
+select set_config('request.jwt.claim.sub',pg_temp.fixture_id('subscriber')::text,true);
+select extensions.throws_ok('select public.get_administrative_payment_incidents()', '42501','Accès administrateur requis.','non administrators cannot read the projection');
+select set_config('request.jwt.claim.sub',pg_temp.fixture_id('admin')::text,true);
+select extensions.is(public.get_administrative_payment_incidents('won','test',1)->'items'->0->>'amount_cents','250','projection exposes incident amount and environment filter');
+select extensions.is(public.get_administrative_payment_incidents('all','live',1)->>'total','0','test incidents never appear in the production filter');
+select extensions.ok(not has_function_privilege('authenticated','public.claim_payment_incident_notifications(text)','execute'),'browser accounts cannot claim email jobs');
+select set_config('request.jwt.claim.sub','',true);
+
 create function pg_temp.decide(event text, kind text, status text, amount bigint)
 returns boolean language sql as $$
   select public.decide_test_payment_incident(r.id,pg_temp.fixture_id('admin'),'suspend','preuve vérifiée',

@@ -10,6 +10,7 @@ import { AccountTrialSchedule } from "./account-trial-schedule";
 import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
 import type { BillingAccountResult, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
 import { AccountBillingPortal, AccountBillingRefresh } from "./account-billing-controls";
+import { SubscriptionWarning } from "./subscription-warning";
 
 const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
   open: "La session Stripe est toujours ouverte. Vous pouvez la reprendre avec la même périodicité.",
@@ -19,6 +20,19 @@ const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
   invalid: "Cette tentative Stripe est introuvable pour votre compte.",
   unavailable: "Impossible de vérifier l’état de cette tentative Stripe pour le moment.",
 };
+
+function SubscriptionCheckoutReturnNotice({ status }: { status: CheckoutReturnStatus }) {
+  const message = checkoutReturnMessages[status];
+  if (status === "pending" || status === "setup_pending") {
+    return <SubscriptionWarning title={status === "pending" ? "Souscription en cours de vérification" : "Premier prélèvement en attente de planification"}>
+      <p>{message}</p>
+    </SubscriptionWarning>;
+  }
+  if (status === "invalid" || status === "unavailable") {
+    return <p role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-950">{message}</p>;
+  }
+  return <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{message}</p>;
+}
 
 const billingDate = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeZone: "Europe/Paris" });
 const billingAmount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -47,17 +61,17 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
         ? <p>Votre abonnement prendra fin le {billingDate.format(new Date(billing.cancelAt))}. Vos droits restent valables jusqu’à la fin de la période payée.</p>
         : billing.nextAt && <p>Prochaine échéance prévue le {billingDate.format(new Date(billing.nextAt))}.</p>}
     </section>}
-    {billingUnavailable && !paymentPending && <AvailabilityNotice>Impossible de vérifier l’état de votre abonnement pour le moment.</AvailabilityNotice>}
-    {!billingUnavailable && !billing?.paid && !paymentPending && !checkout?.schedule && <AvailabilityNotice>{trialState.state === "subscribed"
+    {billingUnavailable && !paymentPending && <p role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-950">Impossible de vérifier l’état de votre abonnement pour le moment.</p>}
+    {!billingUnavailable && !billing?.paid && !paymentPending && !checkout?.schedule && <p className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{trialState.state === "subscribed"
       ? "Un abonnement actif couvre actuellement votre accès. Aucun détail de paiement ou de renouvellement non vérifié n’est affiché."
       : (offer?.status === "ready" && offer.conversion) || offer?.status === "trial_assignment"
         ? "Votre attribution administrative gratuite est actuellement en vigueur."
-        : "Vous n’avez pas de période payée confirmée."}</AvailabilityNotice>}
+        : "Vous n’avez pas de période payée confirmée."}</p>}
     {billing && <AccountBillingPortal />}
-    {billing?.paymentFailed && <p role="status" className="mt-3 text-sm text-amber-900">Stripe indique un échec du dernier paiement. Vous pouvez vérifier votre moyen de paiement dans le portail.</p>}
-    {!billing?.paid && paymentPending && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages.pending}</p>}
+    {billing?.paymentFailed && <p role="status" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-950">Stripe indique un échec du dernier paiement. Vous pouvez vérifier votre moyen de paiement dans le portail.</p>}
+    {!billing?.paid && paymentPending && <SubscriptionCheckoutReturnNotice status="pending" />}
     {!paymentPending && !billing?.paymentFailed && !billing?.paid && checkout?.returned && !(checkout.returned === "setup_pending" && checkout.schedule?.state === "scheduled")
-      && <p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{checkoutReturnMessages[checkout.returned]}</p>}
+      && <SubscriptionCheckoutReturnNotice status={checkout.returned} />}
     {!paymentPending && !billing?.paid && checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} />}
     <AccountBillingRefresh active={!billing?.paid && (paymentPending
       || (checkout?.schedule ? ["verifying_setup", "awaiting_payment", "cancel_pending"].includes(checkout.schedule.state)
@@ -102,10 +116,9 @@ function AccountTrialNotice({ trialState }: { trialState: AccountTrialState }) {
   }
 
   if (trialState.state === "suspended") {
-    return <div className="mt-4 rounded-xl border border-amber-300 bg-amber-50 p-4 text-sm leading-6 text-amber-950" role="alert">
-      <p className="font-bold">Votre essai est terminé : les dossiers et fonctions métier sont suspendus.</p>
-      <p className="mt-1">Vous pouvez souscrire jusqu’au {formatDate(trialState.deletionEligibleAt)}. Passé ce délai, le compte et les données de l’essai deviendront éligibles à la suppression.</p>
-    </div>;
+    return <SubscriptionWarning role="alert" title="Votre essai est terminé : les dossiers et fonctions métier sont suspendus.">
+      <p>Vous pouvez souscrire jusqu’au {formatDate(trialState.deletionEligibleAt)}. Passé ce délai, le compte et les données de l’essai deviendront éligibles à la suppression.</p>
+    </SubscriptionWarning>;
   }
 
   if (trialState.state === "deletion_due") {
@@ -116,7 +129,9 @@ function AccountTrialNotice({ trialState }: { trialState: AccountTrialState }) {
   }
 
   if (trialState.state === "awaiting_activation") {
-    return <div className="mt-4 rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm leading-6 text-slate-700" role="status">Les conditions de l’essai sont enregistrées. Les 30 jours commenceront lors de la validation du compte.</div>;
+    return <SubscriptionWarning title="Activation de l’essai en attente">
+      <p>Les conditions de l’essai sont enregistrées. Les 30 jours commenceront lors de la validation du compte.</p>
+    </SubscriptionWarning>;
   }
 
   if (trialState.state === "subscribed") {

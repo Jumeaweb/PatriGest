@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendEmailWithResend } from "@/lib/email/resend-transport";
 import { lifecycleNotificationJobs, lifecycleNotificationMessage } from "@/domains/subscriptions/subscription-lifecycle-emails";
+import { paymentIncidentNotificationJobs, paymentIncidentNotificationMessage, paymentIncidentNotificationRecipient } from "@/domains/subscriptions/payment-incident-emails";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -21,11 +22,21 @@ export async function GET(request: Request) {
     if (expiry.error) console.warn("LIFECYCLE_CONFIRMATION_EXPIRY_FAILED");
     const claims = await admin.rpc("claim_subscription_lifecycle_notifications");
     if (claims.error) throw new Error("LIFECYCLE_CLAIM_FAILED");
-    const jobs = lifecycleNotificationJobs.parse(claims.data);
+    const jobs = lifecycleNotificationJobs.parse(claims.data).map(job => ({ id: job.id, lease: job.lease, message: lifecycleNotificationMessage(job) }));
+    try {
+      const recipient = paymentIncidentNotificationRecipient(process.env);
+      if (recipient) {
+        const incidents = await admin.rpc("claim_payment_incident_notifications", { p_recipient: recipient });
+        if (incidents.error) throw new Error("PAYMENT_INCIDENT_NOTIFICATION_CLAIM_FAILED");
+        jobs.push(...paymentIncidentNotificationJobs.parse(incidents.data).map(job => ({ id: job.id, lease: job.lease, message: paymentIncidentNotificationMessage(job) })));
+      }
+    } catch {
+      console.warn("PAYMENT_INCIDENT_NOTIFICATION_CLAIM_FAILED");
+    }
     const outcomes = await Promise.all(jobs.map(async job => {
       let sent = false;
       try {
-        const delivery = await sendEmailWithResend(lifecycleNotificationMessage(job));
+        const delivery = await sendEmailWithResend(job.message);
         sent = Boolean(delivery.providerMessageId);
       } catch {
         // The leased job can retry with the same provider key.

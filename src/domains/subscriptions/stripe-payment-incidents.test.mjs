@@ -8,7 +8,8 @@ const charge = {
   id: "ch_Fixture", livemode: false, paid: true, captured: true, customer: "cus_Fixture",
   payment_intent: "pi_Fixture", amount_captured: 300, amount_refunded: 50, currency: "eur",
 };
-const dispute = { id: "du_Fixture", livemode: false, status: "needs_response", charge: charge.id, payment_intent: charge.payment_intent };
+const dispute = { id: "du_Fixture", livemode: false, status: "needs_response", charge: charge.id, payment_intent: charge.payment_intent,
+  amount: 250, reason: "fraudulent", evidence_details: { due_by: 1800000000 } };
 const provider = {
   accounts: { retrieveCurrent: async () => ({ id: "acct_Fixture" }) },
   charges: { retrieve: async () => charge },
@@ -22,7 +23,7 @@ const provider = {
 test("relit le remboursement et cloisonne la preuve au client lié", async () => {
   const result = await inspectStripePaymentIncident(provider, charge.id, "cus_Fixture");
   assert.deepEqual(result, { customer: charge.customer, intent: charge.payment_intent, kind: "refund",
-    status: "refund", refunded: 50, captured: 300 });
+    status: "refund", refunded: 50, captured: 300, amount: 50, reason: null, stripeStatus: "succeeded", replyBy: null });
   assert.equal(await inspectStripePaymentIncident(provider, charge.id, "cus_Autre"), null);
 });
 
@@ -47,6 +48,10 @@ test("la relecture distingue litige ouvert, gagné, perdu et signalement de frau
       ...provider, disputes: { retrieve: async () => ({ ...dispute, status, reason }) },
     }, dispute.id);
     assert.equal(snapshot.status, expected);
+    assert.equal(snapshot.amount, 250);
+    assert.equal(snapshot.reason, reason);
+    assert.equal(snapshot.stripeStatus, status);
+    assert.equal(snapshot.replyBy, new Date(1800000000000).toISOString());
   }
 });
 

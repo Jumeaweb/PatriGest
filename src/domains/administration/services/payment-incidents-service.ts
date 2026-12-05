@@ -1,6 +1,7 @@
 import "server-only";
 
 import { z } from "zod";
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inspectStripePaymentIncident } from "@/domains/subscriptions/stripe-payment-incidents";
 import { stripeTestWebhookConfig, testStripeClient } from "@/domains/subscriptions/stripe-test-webhook";
@@ -10,19 +11,31 @@ const incidentRows = z.array(z.object({
   id: z.uuid(), email: z.string().nullable(), stripe_object_id: z.string(),
   category: z.enum(["refund_partial", "refund_historical", "refund_current", "dispute_open", "dispute_won", "dispute_lost", "fraud"]),
   disposition: z.enum(["maintain", "suspend"]).nullable(), current: z.boolean(),
+  mode: z.enum(["test", "live"]), actionable: z.boolean(), occurred_at: z.iso.datetime({ offset: true }),
+  amount_cents: z.number().int().nullable(), amount_due_cents: z.number().int(), currency: z.string().regex(/^[a-z]{3}$/),
+  stripe_reason: z.string().nullable(), stripe_status: z.string().nullable(), reply_by: z.iso.datetime({ offset: true }).nullable(),
+  decision_reason: z.string().nullable(), decided_at: z.iso.datetime({ offset: true }).nullable(),
 }));
 export type PaymentIncidents = z.infer<typeof incidentRows>;
+export const incidentFilters = ["all", "decision", "partial", "total_refund", "open", "won", "lost", "treated"] as const;
+export type IncidentFilter = (typeof incidentFilters)[number];
+export type IncidentMode = "all" | "test" | "live";
+const incidentOverview = z.object({
+  items: incidentRows, total: z.number().int().nonnegative(),
+  counts: z.record(z.enum(incidentFilters), z.number().int().nonnegative()),
+});
+export type PaymentIncidentOverview = z.infer<typeof incidentOverview>;
 
-export async function listPaymentIncidents() {
+export const getPaymentIncidents = cache(async (filter: IncidentFilter = "all", mode: IncidentMode = "all", page = 1, review?: string) => {
   const { supabase } = await requirePlatformAdministrator();
-  const result = await supabase.rpc("list_test_payment_incidents");
+  const result = await supabase.rpc("get_administrative_payment_incidents", { p_filter: filter, p_mode: mode, p_page: page, ...(review && { p_review: review }) });
   if (result.error) throw new Error("PAYMENT_INCIDENTS_UNAVAILABLE");
-  return incidentRows.parse(result.data);
-}
+  return incidentOverview.parse(result.data);
+});
 
 export async function decidePaymentIncident(id: string, value: "maintain" | "suspend", reason: string) {
   const { userId } = await requirePlatformAdministrator();
-  const row = (await listPaymentIncidents()).find(incident => incident.id === id && incident.current && !incident.disposition);
+  const row = (await getPaymentIncidents("decision", "test", 1, id)).items[0];
   const config = stripeTestWebhookConfig();
   if (!row || !config) return false;
   const stripe = testStripeClient(config.key);

@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { updateTestTrialSchedule } from "@/domains/subscriptions/checkout-actions";
 import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
+import { SubscriptionWarning } from "./subscription-warning";
 
 const labels: Record<TrialSchedulePanel["state"], string> = {
   session_open: "Saisie du moyen de paiement en cours",
@@ -18,12 +19,12 @@ const labels: Record<TrialSchedulePanel["state"], string> = {
 };
 const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" });
 const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
+const confirmedStates = new Set<TrialSchedulePanel["state"]>(["scheduled", "canceled", "started"]);
 
 export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePanel | null }) {
   const [state, action, pending] = useActionState(updateTestTrialSchedule, { error: null });
   if (!schedule) return <p className="mt-3 text-sm text-slate-700">Aucune souscription programmée.</p>;
-  return <section className="mt-4 rounded-xl border border-slate-200 p-4 text-sm">
-    <h3 className="font-semibold" role="status">{labels[schedule.state]}</h3>
+  const details = <>
     <p className="mt-1">Essentiel {schedule.cycle === "annual" ? "annuel" : "mensuel"} — {amount.format(schedule.cents / 100)}</p>
     {schedule.state === "scheduled" && <>
       <p className="mt-1">Début de facturation prévu le {date.format(new Date(schedule.startsAt))}, heure de Paris.</p>
@@ -32,6 +33,12 @@ export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePane
     {schedule.state === "canceled" && <p className="mt-1">Votre essai se poursuit jusqu’à sa date initiale.</p>}
     {schedule.state === "consent" && <p className="mt-1">Annulez la demande puis confirmez de nouveau le tarif et la périodicité.</p>}
     {schedule.state === "verification" && <p className="mt-1">La dernière opération n’a pas pu être confirmée auprès de Stripe.</p>}
+  </>;
+  return <section className="mt-4 text-sm">
+    {confirmedStates.has(schedule.state) ? <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-950">
+      <h3 className="font-bold">{labels[schedule.state]}</h3>
+      {details}
+    </div> : <SubscriptionWarning title={labels[schedule.state]}>{details}</SubscriptionWarning>}
     {(schedule.canPlan || schedule.canCancel) && <form action={action} className="mt-3">
       <input type="hidden" name="attempt" value={schedule.id} />
       <div className="flex flex-wrap gap-2">
@@ -42,7 +49,7 @@ export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePane
           {schedule.state === "scheduled" ? "Annuler la souscription programmée" : "Demander ou vérifier l’annulation"}
         </button>}
       </div>
-      {pending && <p role="status" className="mt-2">Vérification auprès de Stripe…</p>}
+      {pending && <SubscriptionWarning title="Vérification auprès de Stripe…" />}
     </form>}
     {state.error && <p className="mt-2 text-red-800" role="alert">{state.error}</p>}
   </section>;

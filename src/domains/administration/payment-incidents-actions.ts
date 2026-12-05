@@ -15,5 +15,5 @@ export async function decidePaymentIncidentAction(form: FormData) {
     const { id, value, reason } = parsed.data;
     try { saved = await decidePaymentIncident(id, value, reason); } catch { /* The provider or review could not be verified. */ }
   }
-  redirect(`/administration/infrastructure?incident=${saved ? "enregistre" : "refuse"}#incidents-stripe`);
+  redirect(`/administration/incidents-paiement?incident=${saved ? "enregistre" : "refuse"}#incidents-stripe`);
 }
