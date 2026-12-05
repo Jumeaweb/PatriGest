@@ -286,3 +286,13 @@ Le second niveau est assurÃ© directement par PostgreSQL grÃ¢ce aux politique
 MÃªme en cas d'erreur de dÃ©veloppement, les donnÃ©es d'un utilisateur restent inaccessibles aux autres utilisateurs.
 
 La confidentialitÃ© constitue un principe fondamental de PatriGest.
+
+## PAT-STRIPE-08 — Séparation de l’archive comptable et des données d’effacement
+
+L’archive comptable contient les originaux PDF de factures, avoirs et pièces justificatives retenues. Elle est distincte des comptes Auth clients, des dossiers et de Stripe, et réservée aux administrateurs explicitement habilités à l’archivage. Les pièces ne sont accessibles par aucune table publique. L’archivage vérifie l’empreinte du contenu et interdit qu’une même référence soit remplacée par une pièce différente. Dans cette interface technique, les PDF sont limités à 4 Mio. Seules les pièces confirmées comme nécessaires à Jumeaweb peuvent être importées. Toute donnée de personne protégée est exclue.
+
+Fixer le dossier comptable, la date de clôture et les personnes habilitées avant tout import. Confirmer les pièces obligatoires selon le régime de la micro-entreprise, l’origine des pièces, le contrôle d’intégrité et d’authenticité, les échéances au regard des obligations fiscales et les procédures en cas de litige. L’effacement comptable cible une pièce expirée sans obligation de conservation active. Aucune purge comptable automatique, ni récupération en masse depuis Stripe, n’est installée.
+
+L’adresse de confirmation d’effacement est chiffrée et affectée uniquement à la confirmation. Sa durée maximale après effacement effectif est de 72 heures, avec effacement immédiat après confirmation fournisseur. Les tentatives certaines d’avoir été refusées sont possibles jusqu’à l’expiration. Après une réponse fournisseur ambiguë, le rejeu s’arrête avant l’expiration de la garantie d’idempotence. L’alerte technique reste consultable après suppression de l’adresse. Aucun registre d’adresses ou d’empreintes des anciens essais n’est constitué. Les habilitations autonomes et collaborateur restent exclusives.
+
+[Obligations de conservation des documents commerciaux de la micro-entreprise](https://entreprendre.service-public.gouv.fr/vosdroits/F36008) · [Registres et pièces justificatives du micro-entrepreneur](https://entreprendre.service-public.gouv.fr/vosdroits/F36018)

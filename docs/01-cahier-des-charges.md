@@ -272,3 +272,15 @@ CrÃ©er une application de rÃ©fÃ©rence pour la gestion patrimoniale des per
 L'utilisateur doit pouvoir gÃ©rer sereinement ses dossiers sans connaissances comptables particuliÃ¨res.
 
 PatriGest doit privilÃ©gier la simplicitÃ© d'utilisation, la fiabilitÃ© des calculs et la sÃ©curitÃ© des donnÃ©es.
+
+## Règles d’ouverture commerciale validées le 5 décembre 2026
+
+L’inscription autonome ouvre un essai de 30 jours dès la confirmation de l’adresse et l’enregistrement du consentement aux conditions, sans carte bancaire. La limite est de deux dossiers actifs. Ce parcours reste fermé jusqu’à autorisation explicite. Avant l’ouverture, la validation administrative existante continue. La réactivation d’un compte existant ne déclenche pas un second essai.
+
+Les 90 secondes restent une marge de programmation. L’annulation d’une souscription programmée peut être enregistrée jusqu’à la fin effective de l’essai. L’horodatage serveur de la demande durable fait foi. Une confirmation Stripe tardive met fin au contrat. Le premier prélèvement involontaire est intégralement compensé lorsqu’il est vérifié. Ce paiement n’ouvre aucun droit commercial ni délai de conservation de 12 mois. Les échéances J30 et J60 initiales n’évoluent pas.
+
+L’exclusivité des comptes autonomes et collaborateurs reste applicable aux comptes existants. Un compte collaborateur conserve ses accès par dossier et ne reçoit ni essai, ni abonnement personnel, ni dossier propre. Après effacement définitif, aucun registre des anciens comptes, aucune adresse ni empreinte n’est conservée pour empêcher un nouvel essai. Les garde-fous contre les inscriptions automatisées et les suspensions administratives restent applicables.
+
+La confirmation d’effacement utilise une enveloppe chiffrée temporaire, pour une durée maximale de 72 heures après suppression effective. L’adresse est supprimée dès confirmation du prestataire ou à l’expiration. Les échecs définitifs restent observables sans adresse.
+
+Les pièces comptables nécessaires à Jumeaweb sont conservées dans une archive distincte, pendant dix ans, sans rattachement au compte Auth client ni aux dossiers. La qualification des pièces à conserver et la clôture applicable à chaque pièce doivent être validées avant exploitation. Les obligations particulières et les litiges suspendent la suppression des pièces concernées.

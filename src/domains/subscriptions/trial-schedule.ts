@@ -6,9 +6,9 @@ import type { Database } from "@/types/database";
 import { checkoutCycle, validateCheckoutPrice } from "./checkout.ts";
 
 type Admin = SupabaseClient<Database>;
-type Provider = Pick<Stripe, "accounts" | "checkout" | "setupIntents" | "paymentMethods" | "prices" | "subscriptions" | "subscriptionSchedules">;
+type Provider = Pick<Stripe, "accounts" | "checkout" | "setupIntents" | "paymentMethods" | "prices" | "subscriptions" | "subscriptionSchedules" | "invoices" | "invoicePayments" | "paymentIntents" | "charges" | "refunds">;
 type Action = "plan" | "cancel";
-type Outcome = "scheduled" | "canceled" | "elapsed" | "verification" | "started";
+type Outcome = "scheduled" | "canceled" | "refunded" | "elapsed" | "verification" | "started";
 const stripeId = (prefix: string) => z.string().regex(new RegExp(`^${prefix}[a-zA-Z0-9]+$`));
 const scheduleId = stripeId("sub_sched_");
 const cutoff = 90_000;
@@ -16,18 +16,18 @@ const cutoff = 90_000;
 export const trialSchedulePanel = z.object({
   id: z.uuid(), cycle: checkoutCycle, cents: z.number().int(), startsAt: z.iso.datetime({ offset: true }),
   state: z.enum(["session_open", "verifying_setup", "awaiting_payment", "scheduled", "cancel_pending", "canceled",
-    "consent", "elapsed", "verification", "started"]),
+    "consent", "elapsed", "verification", "started", "refund_confirmed"]),
   canPlan: z.boolean(), canCancel: z.boolean(),
 });
 export type TrialSchedulePanel = z.infer<typeof trialSchedulePanel>;
 
 const claim = z.discriminatedUnion("status", [
-  z.object({ status: z.enum(["done", "busy", "elapsed", "consent"]) }),
+  z.object({ status: z.enum(["done", "busy", "elapsed", "consent", "accepted"]) }),
   z.object({
     status: z.literal("claimed"), id: z.uuid(), lease: z.uuid(), customer: stripeId("cus_"),
     session: stripeId("cs_test_").nullable(), setup: stripeId("seti_").nullable(), price: stripeId("price_"),
     cycle: checkoutCycle, start: z.number().int().positive(), schedule: scheduleId.nullable(),
-    firstRequest: z.iso.datetime({ offset: true }).nullable(), paymentMethod: stripeId("pm_").nullable(),
+    firstRequest: z.iso.datetime({ offset: true }).nullable(), paymentMethod: stripeId("pm_").nullable(), cancelSubscription: stripeId("sub_").nullable().optional(),
     mayCancel: z.boolean(),
   }),
 ]);
@@ -131,19 +131,97 @@ async function plan(stripe: Provider, work: Work, authorize: (method: string) =>
     ? { outcome: "scheduled", schedule: created.id } : { outcome: "verification" };
 }
 
-async function cancel(stripe: Provider, work: Work, now: () => number): Promise<Resolution> {
+async function settleCanceledInvoices(stripe: Provider, work: Work, subscription: string,
+  rememberCharge: (charge: string) => Promise<boolean>): Promise<"canceled" | "refunded" | "verification"> {
+  const invoiced = await stripe.invoices.list({ customer: work.customer, subscription, limit: 10 });
+  if (invoiced.has_more || invoiced.data.length > 1) return "verification";
+  const invoice = invoiced.data[0];
+  if (!invoice) return "canceled";
+  if (invoice.livemode !== false || providerId(invoice.customer) !== work.customer
+    || providerId(invoice.parent?.subscription_details?.subscription) !== subscription
+    || invoice.currency !== "eur" || invoice.billing_reason !== "subscription_create") return "verification";
+  if (invoice.status === "void" && invoice.amount_paid === 0) return "canceled";
+  if (invoice.status === "draft" && invoice.amount_paid === 0) {
+    if (invoice.auto_advance) await stripe.invoices.update(invoice.id, { auto_advance: false });
+    return "verification";
+  }
+  if (invoice.status === "open" && invoice.amount_paid === 0) {
+    const voided = await stripe.invoices.voidInvoice(invoice.id);
+    return voided.status === "void" && voided.amount_paid === 0 ? "canceled" : "verification";
+  }
+  if (invoice.status !== "paid") return "verification";
+  if (invoice.amount_paid === 0 && invoice.amount_due === 0) return "canceled";
+  const expected = work.cycle === "monthly" ? 300 : 3000;
+  if (invoice.amount_paid !== expected || invoice.amount_due !== expected
+    || invoice.lines.has_more || invoice.lines.data.length !== 1
+    || providerId(invoice.lines.data[0]?.pricing?.price_details?.price) !== work.price) return "verification";
+  const payments = await stripe.invoicePayments.list({ invoice: invoice.id, limit: 3 });
+  const paid = payments.data.filter(payment => payment.status === "paid");
+  const payment = paid[0];
+  if (payments.has_more || paid.length !== 1 || payment.livemode !== false || payment.currency !== "eur"
+    || providerId(payment.invoice) !== invoice.id || payment.amount_paid !== expected || payment.payment.type !== "payment_intent") {
+    return "verification";
+  }
+  const intentId = providerId(payment.payment.payment_intent);
+  if (!intentId) return "verification";
+  const intent = await stripe.paymentIntents.retrieve(intentId);
+  const chargeId = providerId(intent.latest_charge);
+  if (!chargeId || intent.id !== intentId || intent.livemode !== false || providerId(intent.customer) !== work.customer
+    || intent.status !== "succeeded" || intent.currency !== "eur" || intent.amount_received !== expected) return "verification";
+  const charge = await stripe.charges.retrieve(chargeId);
+  if (charge.id !== chargeId || charge.livemode !== false || providerId(charge.customer) !== work.customer
+    || providerId(charge.payment_intent) !== intent.id || charge.disputed || charge.currency !== "eur"
+    || charge.status !== "succeeded" || charge.amount_captured !== expected || !await rememberCharge(charge.id)) return "verification";
+  const refunds = await stripe.refunds.list({ charge: charge.id, limit: 10 });
+  if (refunds.has_more || refunds.data.some(refund => providerId(refund.charge) !== charge.id || refund.currency !== "eur")) return "verification";
+  const succeeded = refunds.data.filter(refund => refund.status === "succeeded").reduce((total, refund) => total + refund.amount, 0);
+  if (succeeded === expected && charge.amount_refunded === expected) return "refunded";
+  if (refunds.data.length || charge.amount_refunded !== 0) return "verification";
+  const refund = await stripe.refunds.create({ charge: charge.id, amount: expected,
+    metadata: { patrigest_trial_cancellation: work.id } },
+  { idempotencyKey: `patrigest-trial-refund-${work.id}`, maxNetworkRetries: 0 });
+  return providerId(refund.charge) === charge.id && refund.currency === "eur"
+    && refund.amount === expected && refund.status === "succeeded" ? "refunded" : "verification";
+}
+
+async function cancel(stripe: Provider, work: Work, rememberSubscription: (subscription: string) => Promise<boolean>,
+  rememberCharge: (charge: string) => Promise<boolean>): Promise<Resolution> {
   const { schedule } = await findSchedule(stripe, work);
   if (!schedule) return { outcome: "verification" };
-  const wasCanceledBeforeStart = (value: Stripe.SubscriptionSchedule) =>
-    value.status === "canceled" && value.canceled_at !== null && value.canceled_at < work.start;
-  if (wasCanceledBeforeStart(schedule)) return { outcome: "canceled", schedule: schedule.id };
-  if (schedule.status !== "not_started" || schedule.subscription || !work.mayCancel || work.start * 1000 - now() <= cutoff) {
-    return { outcome: schedule.status === "active" ? "started" : "verification", schedule: schedule.id };
+  const result = (outcome: Outcome): Resolution => ({ outcome, schedule: schedule.id });
+  if (!work.mayCancel) return result("verification");
+
+  const linked = providerId(schedule.subscription) ?? providerId(schedule.released_subscription);
+  if (work.cancelSubscription && linked && work.cancelSubscription !== linked) return result("verification");
+  const subscriptionId = linked ?? work.cancelSubscription;
+  if (!subscriptionId && schedule.status === "canceled" && schedule.canceled_at !== null && schedule.canceled_at < work.start) {
+    return result("canceled");
   }
-  const canceled = await stripe.subscriptionSchedules.cancel(schedule.id, { invoice_now: false, prorate: false },
-    { idempotencyKey: `patrigest-trial-cancel-${work.id}`, maxNetworkRetries: 0 });
-  return canceled.id === schedule.id && scheduleBelongs(canceled, work) && wasCanceledBeforeStart(canceled)
-    ? { outcome: "canceled", schedule: schedule.id } : { outcome: "verification", schedule: schedule.id };
+  if (!subscriptionId && schedule.status === "not_started") {
+    const canceled = await stripe.subscriptionSchedules.cancel(schedule.id, { invoice_now: false, prorate: false },
+      { idempotencyKey: `patrigest-trial-cancel-${work.id}`, maxNetworkRetries: 0 });
+    return result(canceled.id === schedule.id && scheduleBelongs(canceled, work) && canceled.status === "canceled"
+      && canceled.canceled_at !== null && canceled.canceled_at < work.start ? "canceled" : "verification");
+  }
+  if (!subscriptionId) return result("verification");
+  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  if (subscription.id !== subscriptionId || subscription.livemode !== false
+    || providerId(subscription.customer) !== work.customer || subscription.items.has_more
+    || subscription.items.data.length !== 1 || subscription.items.data[0]?.price.id !== work.price
+    || !await rememberSubscription(subscriptionId)) return result("verification");
+
+  let ended = subscription;
+  if (ended.status !== "canceled" && schedule.status === "active") {
+    const canceled = await stripe.subscriptionSchedules.cancel(schedule.id, { invoice_now: false, prorate: false },
+      { idempotencyKey: `patrigest-trial-late-cancel-${work.id}`, maxNetworkRetries: 0 });
+    if (canceled.id !== schedule.id || !scheduleBelongs(canceled, work) || canceled.status !== "canceled") return result("verification");
+    ended = await stripe.subscriptions.retrieve(subscriptionId);
+  } else if (ended.status !== "canceled" && ["released", "completed"].includes(schedule.status)) {
+    ended = await stripe.subscriptions.cancel(subscriptionId, { invoice_now: false, prorate: false });
+  }
+  if (ended.id !== subscriptionId || ended.status !== "canceled" || ended.livemode !== false
+    || providerId(ended.customer) !== work.customer) return result("verification");
+  return result(await settleCanceledInvoices(stripe, work, subscriptionId, rememberCharge));
 }
 
 export async function processTestTrialSchedule(admin: Admin, stripe: Provider, account: string, action: Action,
@@ -159,7 +237,13 @@ export async function processTestTrialSchedule(admin: Admin, stripe: Provider, a
   let resolution: Resolution;
   try {
     if ((await stripe.accounts.retrieveCurrent()).id !== account) throw new Error("STRIPE_ACCOUNT_MISMATCH");
-    resolution = action === "cancel" ? await cancel(stripe, work, now) : await plan(stripe, work, async (method) => {
+    resolution = action === "cancel" ? await cancel(stripe, work, async subscription => {
+      const registered = await admin.rpc("remember_test_trial_cancel_subscription", { ...args, p_subscription: subscription });
+      return !registered.error && registered.data === true;
+    }, async charge => {
+      const registered = await admin.rpc("remember_test_trial_cancel_charge", { ...args, p_charge: charge });
+      return !registered.error && registered.data === true;
+    }) : await plan(stripe, work, async (method) => {
       const permission = await admin.rpc("authorize_test_trial_schedule_create", { ...args, p_method: method });
       return !permission.error && permission.data === true;
     }, now);
@@ -170,5 +254,5 @@ export async function processTestTrialSchedule(admin: Admin, stripe: Provider, a
     ...(resolution.schedule ? { p_schedule: resolution.schedule } : {}),
   });
   if (finish.error || finish.data !== true) throw new Error("SCHEDULE_FINISH_FAILED");
-  return resolution.outcome;
+  return action === "cancel" && resolution.outcome === "verification" ? "accepted" : resolution.outcome;
 }

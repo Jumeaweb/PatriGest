@@ -6,6 +6,7 @@ import {
   isStripeWebhookPost,
   isStripeScheduledRecovery,
   isSubscriptionLifecycleCron,
+  isLifecycleErasureCron,
   isSuspendedApplicationRoute,
   requiresApplicationAccess,
   requiresBusinessRedirectForAdministrator,
@@ -15,7 +16,8 @@ import type { Database } from "@/types/database";
 export async function updateSession(request: NextRequest) {
   if (isStripeWebhookPost(request.nextUrl.pathname, request.method)
     || isStripeScheduledRecovery(request.nextUrl.pathname, request.method)
-    || isSubscriptionLifecycleCron(request.nextUrl.pathname, request.method)) {
+    || isSubscriptionLifecycleCron(request.nextUrl.pathname, request.method)
+    || isLifecycleErasureCron(request.nextUrl.pathname, request.method)) {
     return NextResponse.next({ request });
   }
   let response = NextResponse.next({ request });

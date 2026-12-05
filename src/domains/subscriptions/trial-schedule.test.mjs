@@ -132,7 +132,7 @@ test("ne crée rien après J30, dans la fenêtre de sécurité ou après expirat
   }
 });
 
-test("confirme l’annulation avant échéance, reprend la réponse perdue et préserve le calendrier démarré", async () => {
+test("confirme l’annulation avant échéance, reprend la réponse perdue et reporte un calendrier démarré dont le contrat manque", async () => {
   const f = fixture({ schedule: "sub_sched_fixture" });
   assert.equal(await f.run("cancel"), "canceled");
   assert.deepEqual(f.methods, [["cancel", f.schedule.id, { invoice_now: false, prorate: false }, {
@@ -142,12 +142,60 @@ test("confirme l’annulation avant échéance, reprend la réponse perdue et pr
   f.schedule.canceled_at = now / 1000;
   assert.equal(await f.run("cancel", target, () => f.command.start * 1000 + 1), "canceled");
   f.schedule.status = "active";
-  assert.equal(await f.run("cancel"), "started");
+  assert.equal(await f.run("cancel"), "accepted");
   assert.equal(f.methods.length, 1);
   f.schedule.customer = "cus_foreign";
-  assert.equal(await f.run("cancel"), "verification");
+  assert.equal(await f.run("cancel"), "accepted");
   assert.equal(f.methods.length, 1);
   const late = fixture({ schedule: "sub_sched_fixture", mayCancel: false });
-  assert.equal(await late.run("cancel"), "verification");
+  assert.equal(await late.run("cancel"), "accepted");
   assert.deepEqual(late.methods, []);
+});
+
+test("arrête le contrat démarré, rembourse la première charge et reconnaît le rejeu", async () => {
+  const f = fixture({ schedule: "sub_sched_fixture", start: now / 1000 - 20 });
+  const subscription = "sub_fixture";
+  const subscriptionSnapshot = { id: subscription, livemode: false, customer: work.customer,
+    status: "active", items: { has_more: false, data: [{ price: { id: work.price } }] } };
+  Object.assign(f.schedule, { status: "active", subscription });
+  f.provider.subscriptions.retrieve = async () => subscriptionSnapshot;
+  f.provider.subscriptionSchedules.cancel = async (id, params, options) => {
+    f.methods.push(["cancel", id, params, options]);
+    Object.assign(f.schedule, { status: "canceled", subscription: null });
+    subscriptionSnapshot.status = "canceled";
+    return f.schedule;
+  };
+  f.provider.invoices = { list: async () => ({ has_more: false, data: [{
+    id: "in_fixture", livemode: false, customer: work.customer, currency: "eur", status: "paid",
+    billing_reason: "subscription_create", amount_paid: 300, amount_due: 300,
+    parent: { subscription_details: { subscription } },
+    lines: { has_more: false, data: [{ pricing: { price_details: { price: work.price } } }] },
+  }] }) };
+  f.provider.invoicePayments = { list: async () => ({ has_more: false, data: [{
+    status: "paid", livemode: false, invoice: "in_fixture", currency: "eur", amount_paid: 300,
+    payment: { type: "payment_intent", payment_intent: "pi_fixture" },
+  }] }) };
+  f.provider.paymentIntents = { retrieve: async () => ({ id: "pi_fixture", status: "succeeded", livemode: false,
+    customer: work.customer, currency: "eur", amount_received: 300, latest_charge: "ch_fixture" }) };
+  let refunded = false;
+  const refund = { charge: "ch_fixture", currency: "eur", amount: 300, status: "succeeded" };
+  f.provider.charges = { retrieve: async () => ({ id: "ch_fixture", status: "succeeded", livemode: false,
+    customer: work.customer, currency: "eur", amount_captured: 300, payment_intent: "pi_fixture",
+    disputed: false, amount_refunded: refunded ? 300 : 0 }) };
+  f.provider.refunds = {
+    list: async () => ({ has_more: false, data: refunded ? [refund] : [] }),
+    create: async (params, options) => {
+      f.methods.push(["refund", params, options]);
+      refunded = true;
+      throw new Error("response lost after Stripe accepted");
+    },
+  };
+  assert.equal(await f.run("cancel"), "accepted");
+  assert.equal(f.calls.at(-1)[1].p_outcome, "verification");
+  f.command.cancelSubscription = subscription;
+  assert.equal(await f.run("cancel"), "refunded");
+  assert.equal(f.calls.at(-1)[1].p_outcome, "refunded");
+  assert.equal(f.methods.length, 2);
+  assert.equal(f.methods[1][1].amount, 300);
+  assert.match(f.methods[1][2].idempotencyKey, /^patrigest-trial-refund-/);
 });

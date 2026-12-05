@@ -11,6 +11,10 @@ export type OutgoingEmail = {
   idempotencyKey?: string;
 };
 
+export class ResendDeliveryError extends Error {
+  constructor(public readonly definitivelyRejected: boolean) { super("Échec de l’envoi Resend."); }
+}
+
 export async function sendEmailWithResend(message: OutgoingEmail) {
   const apiKey = process.env.RESEND_API_KEY;
   if (!apiKey) throw new Error("RESEND_API_KEY absente.");
@@ -24,6 +28,8 @@ export async function sendEmailWithResend(message: OutgoingEmail) {
     html: message.html,
   }, message.idempotencyKey ? { idempotencyKey: message.idempotencyKey } : undefined);
 
-  if (error) throw new Error("Échec de l’envoi Resend.");
+  if (error) throw new ResendDeliveryError([
+    "validation_error", "missing_required_field", "missing_api_key", "invalid_api_key", "restricted_api_key", "rate_limit_exceeded",
+  ].includes(error.name));
   return { providerMessageId: data?.id ?? null };
 }

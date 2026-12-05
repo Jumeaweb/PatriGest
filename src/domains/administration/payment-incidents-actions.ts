@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { decidePaymentIncident } from "./services/payment-incidents-service";
@@ -14,6 +15,10 @@ export async function decidePaymentIncidentAction(form: FormData) {
   if (parsed.success) {
     const { id, value, reason } = parsed.data;
     try { saved = await decidePaymentIncident(id, value, reason); } catch { /* The provider or review could not be verified. */ }
+  }
+  if (saved) {
+    revalidatePath("/administration");
+    revalidatePath("/administration/incidents-paiement");
   }
   redirect(`/administration/incidents-paiement?incident=${saved ? "enregistre" : "refuse"}#incidents-stripe`);
 }

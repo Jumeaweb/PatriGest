@@ -210,6 +210,14 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
     const invoice = await stripe.invoices.retrieve(work.object);
     if (!matches(invoice, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
     if (billing && invoice.status === "paid") {
+      const subscription = providerId(invoice.parent?.subscription_details?.subscription);
+      if (subscription && invoice.billing_reason === "subscription_create" && invoice.amount_paid > 0) {
+        const cancellation = await billing.admin.rpc("requeue_test_trial_cancellation_for_paid_invoice", {
+          p_account: billing.account, p_event: work.id, p_lease: work.lease, p_subscription: subscription,
+        });
+        if (cancellation.error) return { outcome: "retry", code: "TRIAL_CANCELLATION_LOOKUP_FAILED" };
+        if (cancellation.data === true) return { outcome: "processed", code: "TRIAL_LATE_INVOICE_OBSERVED" };
+      }
       return { outcome: "processed", code: await verifyAndProjectPaidInvoice(billing.admin, stripe, billing.account, work, invoice) };
     }
     return { outcome: "processed", code: "OBSERVED_ONLY" };
@@ -224,6 +232,13 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
     if (!billing) return { outcome: "retry", code: "BILLING_REVIEW_DISABLED" };
     const snapshot = await inspectStripePaymentIncident(stripe, work.object, work.customer);
     if (!snapshot) return { outcome: "ignored", code: "INCIDENT_MISMATCH" };
+    if (kind === "charge" && work.type === "charge.refunded") {
+      const compensation = await billing.admin.rpc("is_test_trial_cancellation_refund", {
+        p_account: billing.account, p_event: work.id, p_lease: work.lease,
+      });
+      if (compensation.error) return { outcome: "retry", code: "TRIAL_CANCELLATION_LOOKUP_FAILED" };
+      if (compensation.data === true) return { outcome: "processed", code: "TRIAL_CANCELLATION_REFUND" };
+    }
     const result = await billing.admin.rpc("record_test_payment_incident_details", {
       p_account: billing.account, p_event: work.id, p_lease: work.lease, p_intent: snapshot.intent,
       p_kind: snapshot.kind, p_status: snapshot.status, p_refunded: snapshot.refunded, p_captured: snapshot.captured,

@@ -7,6 +7,7 @@ import { processTestTrialSchedule, testTrialScheduleEnabled } from "@/domains/su
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+const cancellationQueue = z.array(z.object({ owner: z.uuid(), attempt: z.uuid() })).max(4);
 const queue = z.object({ ready: z.array(z.string().regex(/^evt_[a-zA-Z0-9]+$/)).max(4), blocked: z.number().int().min(0) });
 
 export async function GET(request: Request) {
@@ -29,6 +30,14 @@ export async function GET(request: Request) {
     if (blocked) console.warn("STRIPE_TEST_EVENTS_BLOCKED", { count: blocked });
     let processed = 0;
     const start = Date.now();
+    if (testTrialScheduleEnabled()) {
+      const cancellations = await admin.rpc("get_test_trial_cancellation_queue", { p_account: config.account });
+      if (cancellations.error) throw new Error("TRIAL_CANCELLATION_QUEUE_UNAVAILABLE");
+      for (const target of cancellationQueue.parse(cancellations.data)) {
+        if (Date.now() - start > 20_000) break;
+        await processTestTrialSchedule(admin, stripe, config.account, "cancel", target);
+      }
+    }
     for (const id of ready) {
       if (Date.now() - start > 20_000) break;
       if (!await processStripeTestEvent(admin, stripe, config.account, id)) {

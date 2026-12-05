@@ -1,6 +1,7 @@
 import "server-only";
 
 import { unstable_cache } from "next/cache";
+import { z } from "zod";
 import { collectInfrastructureStatuses, type InfrastructureAdapters } from "../infrastructure-monitoring";
 import { requirePlatformAdministrator } from "./administration-service";
 import { getGandiInfrastructure } from "./gandi-infrastructure-service";
@@ -22,7 +23,22 @@ const getCachedInfrastructureStatuses = unstable_cache(
   { revalidate: 300 },
 );
 
+const anomaly = z.object({ reason: z.string(), count: z.number().int().positive() });
+const billingOperationsHealth = z.object({
+  erasureEnabled: z.boolean(),
+  stripe: z.array(anomaly.extend({ mode: z.enum(["test", "live"]) })),
+  notifications: z.array(anomaly),
+  erasures: z.array(anomaly),
+});
+export type BillingOperationsHealth = z.infer<typeof billingOperationsHealth>;
+
 export async function getInfrastructureDashboard() {
-  await requirePlatformAdministrator();
-  return getCachedInfrastructureStatuses();
+  const { supabase } = await requirePlatformAdministrator();
+  const [results, health] = await Promise.all([
+    getCachedInfrastructureStatuses(),
+    withInfrastructureTimeout(async signal => supabase.rpc("get_billing_operations_health").abortSignal(signal))
+      .then(({ data, error }) => error ? null : billingOperationsHealth.safeParse(data).data ?? null)
+      .catch(() => null),
+  ]);
+  return { results, health, executorEnabled: process.env.LIFECYCLE_ERASURE_EXECUTOR_ENABLED === "true" };
 }

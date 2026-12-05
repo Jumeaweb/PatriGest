@@ -185,4 +185,6 @@ test("la synthèse du tableau de bord partage le compteur Test du menu et distin
   assert.match(card, /summary\[key\]\[metric.key\]/);
   assert.match(card, /role="status"[^>]*>Les compteurs sont momentanément indisponibles/);
   assert.match(card, /href="\/administration\/incidents-paiement"/);
+  const incidentActions = read("./payment-incidents-actions.ts");
+  assert.match(incidentActions, /if \(saved\) \{\s*revalidatePath\("\/administration"\);\s*revalidatePath\("\/administration\/incidents-paiement"\);/);
 });

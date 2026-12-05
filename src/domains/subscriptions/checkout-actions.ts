@@ -52,11 +52,15 @@ export async function updateTestTrialSchedule(_previous: { error: string | null 
     revalidatePath("/parametres/compte");
     switch (result) {
       case "scheduled":
+      case "accepted":
+      case "refunded":
       case "canceled":
       case "done": return { error: null };
       case "busy": return { error: "Une opération est en cours. Actualisez puis réessayez." };
       case "consent": return { error: "Le consentement doit être renouvelé. Annulez cette demande avant de confirmer à nouveau." };
-      case "elapsed": return { error: "La fin de l’essai est atteinte ou trop proche pour cette opération." };
+      case "elapsed": return { error: input.data.operation === "plan"
+        ? "La programmation se ferme 90 secondes avant la fin de l’essai."
+        : "L’annulation de la programmation n’a pas été enregistrée avant la fin de l’essai." };
       case "started": return { error: "Stripe indique que la facturation a démarré. L’annulation avant échéance est indisponible." };
       default: return { error: "L’état n’a pas pu être confirmé. Actualisez la page avant de réessayer." };
     }

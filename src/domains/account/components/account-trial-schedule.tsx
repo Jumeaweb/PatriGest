@@ -12,6 +12,7 @@ const labels: Record<TrialSchedulePanel["state"], string> = {
   scheduled: "Souscription programmée",
   cancel_pending: "Annulation en cours",
   canceled: "Demande de souscription annulée",
+  refund_confirmed: "Annulation et remboursement intégral confirmés",
   consent: "Une nouvelle confirmation est nécessaire",
   elapsed: "Planification indisponible à cette échéance",
   verification: "Situation à vérifier",
@@ -19,7 +20,7 @@ const labels: Record<TrialSchedulePanel["state"], string> = {
 };
 const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "short", timeZone: "Europe/Paris" });
 const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
-const confirmedStates = new Set<TrialSchedulePanel["state"]>(["scheduled", "canceled", "started"]);
+const confirmedStates = new Set<TrialSchedulePanel["state"]>(["scheduled", "canceled", "started", "refund_confirmed"]);
 
 export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePanel | null }) {
   const [state, action, pending] = useActionState(updateTestTrialSchedule, { error: null });
@@ -28,9 +29,10 @@ export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePane
     <p className="mt-1">Essentiel {schedule.cycle === "annual" ? "annuel" : "mensuel"} — {amount.format(schedule.cents / 100)}</p>
     {schedule.state === "scheduled" && <>
       <p className="mt-1">Début de facturation prévu le {date.format(new Date(schedule.startsAt))}, heure de Paris.</p>
-      <p>Aucun prélèvement immédiat. L’annulation en ligne se ferme 90 secondes avant l’échéance.</p>
+      <p>Aucun prélèvement immédiat. Vous pouvez demander l’annulation jusqu’à la fin effective de l’essai.</p>
     </>}
-    {schedule.state === "canceled" && <p className="mt-1">Votre essai se poursuit jusqu’à sa date initiale.</p>}
+    {(schedule.state === "canceled" || schedule.state === "refund_confirmed") && <p className="mt-1">L’échéance initiale de votre essai reste inchangée.</p>}
+    {schedule.state === "cancel_pending" && <p className="mt-1">Votre demande est enregistrée. Nous vérifions son résultat dans Stripe.</p>}
     {schedule.state === "consent" && <p className="mt-1">Annulez la demande puis confirmez de nouveau le tarif et la périodicité.</p>}
     {schedule.state === "verification" && <p className="mt-1">La dernière opération n’a pas pu être confirmée auprès de Stripe.</p>}
   </>;

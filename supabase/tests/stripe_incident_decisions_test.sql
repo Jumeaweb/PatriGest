@@ -155,9 +155,9 @@ select extensions.is(public.get_administrative_payment_incident_summary(),
   'the same object identifier in different environments is counted separately');
 select set_config('request.jwt.claim.sub','',true);
 
-create function pg_temp.decide(event text, kind text, status text, amount bigint)
+create function pg_temp.decide(event text, kind text, status text, amount bigint, disposition text default 'suspend')
 returns boolean language sql as $$
-  select public.decide_test_payment_incident(r.id,pg_temp.fixture_id('admin'),'suspend','preuve vérifiée',
+  select public.decide_test_payment_incident(r.id,pg_temp.fixture_id('admin'),$5,'preuve vérifiée',
    'acct_IncidentFixture',r.stripe_object_id,i.stripe_payment_intent_id,kind,status,amount,300)
   from billing_internal.payment_incident_reviews r join public.billing_invoice_periods i on i.id=r.invoice_id
   where r.context_id=pg_temp.fixture_id('context') and r.stripe_event_id=event
@@ -190,6 +190,16 @@ select extensions.ok((select disposition='suspend' and reason='preuve vérifiée
 select extensions.ok((select stripe_status='active' and stripe_ended_at is null
   from public.billing_subscriptions where id=pg_temp.fixture_id('subscription')),
   'Stripe state is preserved separately from the local decision');
+select extensions.ok(pg_temp.decide('evt_IncidentFull','refund','refund',300,'maintain'),
+  'the refund leaves the action queue after an explicit decision');
+select extensions.ok(pg_temp.decide('evt_IncidentLost','dispute','lost',0,'maintain'),
+  'the final closed dispute leaves the action queue after an explicit decision');
+select set_config('request.jwt.claim.sub',pg_temp.fixture_id('admin')::text,true);
+select extensions.is(public.get_administrative_payment_incident_summary()->'test',
+  '{"total":7,"actionRequired":0,"inProgress":2,"resolved":5}'::jsonb,
+  'the actionable count reaches zero without removing incidents or hiding open disputes');
+select extensions.is(public.get_administrative_payment_incidents('decision','test',1)->>'total','0',
+  'the detailed decision queue also reaches zero');
 select set_config('request.jwt.claim.sub',pg_temp.fixture_id('subscriber')::text,true);
 select extensions.ok(public.current_commercial_access_restricted()
   and not public.can_read_protected_person(pg_temp.fixture_id('dossier')),

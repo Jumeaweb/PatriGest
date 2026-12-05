@@ -499,6 +499,15 @@ export type Database = {
         Returns: boolean;
       };
       claim_sealed_lifecycle_erasure: { Args: { p_job: string }; Returns: Json };
+      claim_lifecycle_erasure_dispatch: { Args: Record<string, never>; Returns: Json };
+      mark_lifecycle_erasure_delivery: { Args: { p_job: string; p_token: string; p_phase: string }; Returns: boolean };
+      get_test_trial_cancellation_queue: { Args: { p_account: string }; Returns: Json };
+      requeue_test_trial_cancellation_for_paid_invoice: { Args: { p_account: string; p_event: string; p_lease: string; p_subscription: string }; Returns: boolean };
+      remember_test_trial_cancel_charge: { Args: { p_account: string; p_attempt: string; p_lease: string; p_charge: string }; Returns: boolean };
+      is_test_trial_cancellation_refund: { Args: { p_account: string; p_event: string; p_lease: string }; Returns: boolean };
+      remember_test_trial_cancel_subscription: { Args: { p_account: string; p_attempt: string; p_lease: string; p_subscription: string }; Returns: boolean };
+      finish_lifecycle_erasure_dispatch: { Args: { p_job: string; p_token: string; p_outcome: string }; Returns: boolean };
+      get_billing_operations_health: { Args: Record<string, never>; Returns: Json };
       list_sealed_lifecycle_erasure_objects: {
         Args: { p_job: string; p_token: string }; Returns: { bucket: string; path: string }[];
       };

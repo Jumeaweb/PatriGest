@@ -22,6 +22,10 @@ export function isSubscriptionLifecycleCron(pathname: string, method: string) {
   return pathname === "/api/stripe/lifecycle" && method === "GET";
 }
 
+export function isLifecycleErasureCron(pathname: string, method: string) {
+  return pathname === "/api/stripe/erasure" && method === "POST";
+}
+
 export function isProtectedApplicationRoute(pathname: string) {
   return PRIVATE_ROUTE_PREFIXES.some((path) => pathname.startsWith(path));
 }
