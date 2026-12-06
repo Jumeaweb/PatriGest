@@ -4,7 +4,8 @@ import { z } from "zod";
 import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { inspectStripePaymentIncident } from "@/domains/subscriptions/stripe-payment-incidents";
-import { stripeTestWebhookConfig, testStripeClient } from "@/domains/subscriptions/stripe-test-webhook";
+import { testStripeClient } from "@/domains/subscriptions/stripe-test-webhook";
+import { stripeModeConfig, stripeOperation } from "@/domains/subscriptions/stripe-mode";
 import { requirePlatformAdministrator } from "./administration-service";
 
 const incidentRows = z.array(z.object({
@@ -52,14 +53,15 @@ export const getPaymentIncidents = cache(async (filter: IncidentFilter = "all", 
 
 export async function decidePaymentIncident(id: string, value: "maintain" | "suspend", reason: string) {
   const { userId } = await requirePlatformAdministrator();
-  const row = (await getPaymentIncidents("decision", "test", 1, id)).items[0];
-  const config = stripeTestWebhookConfig();
-  if (!row || !config) return false;
+  const row = (await getPaymentIncidents("decision", "all", 1, id)).items[0];
+  if (!row) return false;
+  const config = stripeModeConfig(row.mode, "WEBHOOK");
+  if (!config) return false;
   const stripe = testStripeClient(config.key);
   if ((await stripe.accounts.retrieveCurrent()).id !== config.account) return false;
-  const evidence = await inspectStripePaymentIncident(stripe, row.stripe_object_id);
+  const evidence = await inspectStripePaymentIncident(stripe, row.stripe_object_id, undefined, config.mode === "live");
   if (!evidence) return false;
-  const response = await createAdminClient().rpc("decide_test_payment_incident", {
+  const response = await stripeOperation(createAdminClient(), config.mode, "decide_test_payment_incident", {
     p_review: id, p_actor: userId, p_disposition: value, p_reason: reason,
     p_account: config.account, p_object: row.stripe_object_id, p_intent: evidence.intent,
     p_kind: evidence.kind, p_status: evidence.status, p_refunded: evidence.refunded, p_captured: evidence.captured,

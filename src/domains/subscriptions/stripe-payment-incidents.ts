@@ -4,15 +4,15 @@ type Provider = Pick<Stripe, "charges" | "disputes" | "refunds">;
 type Reference = string | { id: string } | null | undefined;
 const ref = (value: Reference) => typeof value === "string" ? value : value?.id;
 
-export async function inspectStripePaymentIncident(stripe: Provider, object: string, customer?: string) {
+export async function inspectStripePaymentIncident(stripe: Provider, object: string, customer?: string, live = false) {
   const dispute = object.startsWith("du_") ? await stripe.disputes.retrieve(object) : null;
-  if ((!dispute && !object.startsWith("ch_")) || (dispute && (dispute.id !== object || dispute.livemode !== false))) return null;
+  if ((!dispute && !object.startsWith("ch_")) || (dispute && (dispute.id !== object || dispute.livemode !== live))) return null;
   const chargeId = dispute ? ref(dispute.charge) : object;
   if (!chargeId?.startsWith("ch_")) return null;
   const charge = await stripe.charges.retrieve(chargeId);
   const subject = ref(charge.customer);
   const intent = ref(charge.payment_intent);
-  if (charge.id !== chargeId || charge.livemode !== false || !charge.paid || !charge.captured
+  if (charge.id !== chargeId || charge.livemode !== live || !charge.paid || !charge.captured
     || !subject?.startsWith("cus_") || (customer && customer !== subject) || !intent?.startsWith("pi_")
     || (dispute && ref(dispute.payment_intent) !== intent)) return null;
   const status = !dispute ? "refund" : dispute.status === "won" ? "won" : dispute.status === "lost" ? "lost"

@@ -18,7 +18,6 @@ export function PaymentIncidentSummary({ summary }: { summary: PaymentIncidentSu
       </div>
       <Link href="/administration/incidents-paiement" className="focus-ring rounded text-sm font-semibold text-[#2563EB] hover:underline">Voir les incidents de paiement</Link>
     </header>
-    <p className="mt-2 text-sm text-slate-600">Environnement utilisé actuellement <strong>Stripe Test</strong></p>
     {summary ? <div className="mt-4 grid gap-5 xl:grid-cols-2">
       {([{ key: "test", label: "Stripe Test" }, { key: "live", label: "Stripe Production" }] as const).map(({ key, label }) => <div key={key}>
         <h3 className="text-sm font-bold">{label}</h3>

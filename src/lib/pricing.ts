@@ -75,3 +75,5 @@ export const DOSSIER_CAPACITIES = [
   { id: "ten", label: "Jusqu’à 10 dossiers", monthlyLabel: "+4 €/mois", annualLabel: "+40 €/an" },
   { id: "custom", label: "Plus de 10 dossiers", monthlyLabel: "Sur devis", annualLabel: "Sur devis" },
 ] as const;
+
+export const COMMERCIAL_PRICING_PLANS = PRICING_PLANS.filter(plan => plan.id === "essential");

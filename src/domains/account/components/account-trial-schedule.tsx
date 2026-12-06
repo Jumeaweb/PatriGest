@@ -3,6 +3,7 @@
 import { useActionState } from "react";
 import { updateTestTrialSchedule } from "@/domains/subscriptions/checkout-actions";
 import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
+import type { StripeMode } from "@/domains/subscriptions/stripe-mode";
 import { SubscriptionWarning } from "./subscription-warning";
 
 const labels: Record<TrialSchedulePanel["state"], string> = {
@@ -22,7 +23,7 @@ const date = new Intl.DateTimeFormat("fr-FR", { dateStyle: "long", timeStyle: "s
 const amount = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
 const confirmedStates = new Set<TrialSchedulePanel["state"]>(["scheduled", "canceled", "started", "refund_confirmed"]);
 
-export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePanel | null }) {
+export function AccountTrialSchedule({ schedule, mode }: { schedule: TrialSchedulePanel | null; mode: StripeMode }) {
   const [state, action, pending] = useActionState(updateTestTrialSchedule, { error: null });
   if (!schedule) return <p className="mt-3 text-sm text-slate-700">Aucune souscription programmée.</p>;
   const details = <>
@@ -43,6 +44,7 @@ export function AccountTrialSchedule({ schedule }: { schedule: TrialSchedulePane
     </div> : <SubscriptionWarning title={labels[schedule.state]}>{details}</SubscriptionWarning>}
     {(schedule.canPlan || schedule.canCancel) && <form action={action} className="mt-3">
       <input type="hidden" name="attempt" value={schedule.id} />
+      <input type="hidden" name="mode" value={mode} />
       <div className="flex flex-wrap gap-2">
         {schedule.canPlan && <button className="button button-secondary" disabled={pending} name="operation" value="plan">
           {schedule.state === "verification" ? "Vérifier la planification" : "Confirmer la planification"}

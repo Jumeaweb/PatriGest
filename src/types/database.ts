@@ -649,6 +649,12 @@ export type Database = {
       authorize_test_trial_schedule_create: { Args: { p_account: string; p_attempt: string; p_lease: string; p_method: string }; Returns: boolean };
       finish_test_trial_schedule: { Args: { p_account: string; p_attempt: string; p_lease: string; p_outcome: string; p_schedule?: string }; Returns: boolean };
       get_test_billing_contract_source: { Args: { p_account: string; p_customer: string; p_subscription: string; p_attempt?: string }; Returns: Json };
+      run_stripe_live_operation: { Args: { p_operation: string; p_input: Json }; Returns: Json };
+      reserve_test_cadence_change: { Args: { p_owner: string; p_account: string; p_effective: string; p_cycle: string }; Returns: Json };
+      bind_test_cadence_schedule: { Args: { p_owner: string; p_account: string; p_change: string; p_schedule: string; p_confirm: boolean }; Returns: boolean };
+      request_test_cadence_cancellation: { Args: { p_owner: string; p_account: string; p_effective: string }; Returns: Json };
+      confirm_test_cadence_cancellation: { Args: { p_owner: string; p_account: string; p_change: string; p_schedule: string; p_resume?: boolean }; Returns: boolean };
+      get_test_cadence_cancellation_queue: { Args: { p_account: string }; Returns: Json };
       project_test_stripe_invoice: { Args: { p_account: string; p_event: string; p_lease: string; p_proof: Json }; Returns: string };
       observe_test_stripe_subscription: { Args: { p_account: string; p_event: string; p_lease: string; p_status: string; p_ended?: string; p_cancel?: string; p_end_reason?: string }; Returns: boolean };
       get_test_billing_portal_subject: { Args: { p_owner: string; p_account: string }; Returns: Json };

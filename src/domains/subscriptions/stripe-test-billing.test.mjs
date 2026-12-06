@@ -46,8 +46,53 @@ function fixture(intent = "subscribe_now") {
     calls.push([name, args]);
     return { data: name === "get_test_billing_contract_source" ? source : "applied" };
   } };
-  return { admin, stripe, invoice, subscription, payment, charge, paymentRow, calls,
+  return { admin, stripe, invoice, subscription, payment, charge, paymentRow, calls, source,
     run: () => verifyAndProjectPaidInvoice(admin, stripe, account, event, invoice) };
+}
+
+for (const cycle of ["annual", "monthly"]) {
+  test(`vérifie la première période au tarif ${cycle} uniquement après paiement et sur le calendrier autorisé`, async () => {
+    const f = fixture();
+    const cents = cycle === "annual" ? 3000 : 300;
+    const target = cycle === "annual" ? "price_year" : "price_month";
+    const id = "45b329ba-c145-43ce-ad2c-0db9d09e1142";
+    Object.assign(f.source, { linked: true, state: "completed", price: cycle === "annual" ? "price_month" : "price_year",
+      cycle: cycle === "annual" ? "monthly" : "annual", cents: cycle === "annual" ? 300 : 3000,
+      transition: { id, schedule: "sub_sched_change", effective: start, cycle, price: target, cents } });
+    Object.assign(f.invoice, { billing_reason: "subscription_update", amount_due: cents, amount_paid: cents, total: cents });
+    const [line] = f.invoice.lines.data;
+    line.amount = cents;
+    line.pricing.price_details.price = target;
+    line.period.end = start + (cycle === "annual" ? 365 : 31) * 86400;
+    const [item] = f.subscription.items.data;
+    Object.assign(item, { current_period_start: start, current_period_end: line.period.end });
+    Object.assign(item.price, { id: target, unit_amount: cents });
+    item.price.recurring.interval = cycle === "annual" ? "year" : "month";
+    f.subscription.schedule = "sub_sched_change";
+    f.paymentRow.amount_paid = f.payment.amount_received = f.charge.amount_captured = cents;
+    const schedule = { id: f.subscription.schedule, subscription: f.subscription.id, customer, livemode: false,
+      metadata: { patrigest_cadence: id }, phases: [{ start_date: start, end_date: line.period.end,
+        proration_behavior: "none", items: [{ price: target, quantity: 1 }] }] };
+    f.stripe.subscriptionSchedules.retrieve = async () => schedule;
+    f.payment.status = "requires_payment_method";
+    assert.equal(await f.run(), "PAYMENT_NOT_ADMISSIBLE");
+    schedule.metadata.patrigest_cadence = attempt;
+    assert.equal(await f.run(), "SCHEDULE_MISMATCH");
+    schedule.metadata.patrigest_cadence = id;
+    f.source.transition.effective++;
+    assert.equal(await f.run(), "PAYMENT_NOT_ADMISSIBLE");
+    f.source.transition.effective--;
+    assert.equal(f.calls.some(([rpc]) => rpc === "project_test_stripe_invoice"), false);
+    f.payment.status = "succeeded";
+    f.subscription.status = "past_due";
+    await assert.rejects(f.run, /BILLING_ORDER_PENDING/);
+    f.subscription.status = "active";
+    assert.equal(await f.run(), "APPLIED");
+    assert.equal(f.calls.at(-1)[1].p_proof.transition, id);
+    assert.equal(f.calls.at(-1)[1].p_proof.price, target);
+    assert.equal(f.calls.at(-1)[1].p_proof.providerReason, "subscription_update");
+    assert.equal(f.calls.at(-1)[1].p_proof.reason, "renewal");
+  });
 }
 
 for (const intent of ["subscribe_now", "setup_trial"]) {

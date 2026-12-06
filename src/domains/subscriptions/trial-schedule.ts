@@ -4,6 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 // @ts-expect-error Node's strip-types test runner requires the source extension.
 import { checkoutCycle, validateCheckoutPrice } from "./checkout.ts";
+// @ts-expect-error The Node fixtures import TypeScript source directly.
+import { stripeOperation, type StripeMode } from "./stripe-mode.ts";
 
 type Admin = SupabaseClient<Database>;
 type Provider = Pick<Stripe, "accounts" | "checkout" | "setupIntents" | "paymentMethods" | "prices" | "subscriptions" | "subscriptionSchedules" | "invoices" | "invoicePayments" | "paymentIntents" | "charges" | "refunds">;
@@ -25,13 +27,13 @@ const claim = z.discriminatedUnion("status", [
   z.object({ status: z.enum(["done", "busy", "elapsed", "consent", "accepted"]) }),
   z.object({
     status: z.literal("claimed"), id: z.uuid(), lease: z.uuid(), customer: stripeId("cus_"),
-    session: stripeId("cs_test_").nullable(), setup: stripeId("seti_").nullable(), price: stripeId("price_"),
+    session: z.string().regex(/^cs_(test|live)_[A-Za-z0-9]+$/).nullable(), setup: stripeId("seti_").nullable(), price: stripeId("price_"),
     cycle: checkoutCycle, start: z.number().int().positive(), schedule: scheduleId.nullable(),
     firstRequest: z.iso.datetime({ offset: true }).nullable(), paymentMethod: stripeId("pm_").nullable(), cancelSubscription: stripeId("sub_").nullable().optional(),
     mayCancel: z.boolean(),
   }),
 ]);
-type Work = Extract<z.infer<typeof claim>, { status: "claimed" }>;
+type Work = Extract<z.infer<typeof claim>, { status: "claimed" }> & { mode: StripeMode };
 type Resolution = { outcome: Outcome; schedule?: string };
 
 export function testTrialScheduleEnabled() {
@@ -43,7 +45,7 @@ function providerId(value: string | { id: string } | null | undefined) {
 }
 
 function scheduleBelongs(schedule: Stripe.SubscriptionSchedule, work: Work) {
-  return schedule.livemode === false && scheduleId.safeParse(schedule.id).success
+  return schedule.livemode === (work.mode === "live") && scheduleId.safeParse(schedule.id).success
     && (!work.schedule || schedule.id === work.schedule)
     && providerId(schedule.customer) === work.customer && schedule.metadata?.patrigest_attempt === work.id
     && schedule.phases[0]?.start_date === work.start;
@@ -78,16 +80,16 @@ async function verifyPaymentMethod(stripe: Provider, work: Work) {
   const [session, setup] = await Promise.all([
     stripe.checkout.sessions.retrieve(work.session), stripe.setupIntents.retrieve(work.setup),
   ]);
-  if (session.id !== work.session || session.livemode !== false || session.mode !== "setup" || session.status !== "complete"
+  if (session.id !== work.session || session.livemode !== (work.mode === "live") || session.mode !== "setup" || session.status !== "complete"
     || providerId(session.customer) !== work.customer || session.client_reference_id !== work.id
     || session.metadata?.patrigest_attempt !== work.id || providerId(session.setup_intent) !== work.setup
-    || setup.id !== work.setup || setup.livemode !== false || setup.status !== "succeeded" || setup.usage !== "off_session"
+    || setup.id !== work.setup || setup.livemode !== (work.mode === "live") || setup.status !== "succeeded" || setup.usage !== "off_session"
     || providerId(setup.customer) !== work.customer || setup.metadata?.patrigest_attempt !== work.id) {
     throw new Error("SETUP_MISMATCH");
   }
   const method = stripeId("pm_").parse(providerId(setup.payment_method));
   const paymentMethod = await stripe.paymentMethods.retrieve(method);
-  if (paymentMethod.id !== method || paymentMethod.type !== "card" || paymentMethod.livemode !== false
+  if (paymentMethod.id !== method || paymentMethod.type !== "card" || paymentMethod.livemode !== (work.mode === "live")
     || providerId(paymentMethod.customer) !== work.customer || (work.paymentMethod && work.paymentMethod !== method)) {
     throw new Error("PAYMENT_METHOD_MISMATCH");
   }
@@ -110,7 +112,7 @@ async function plan(stripe: Provider, work: Work, authorize: (method: string) =>
   const [method, subscriptions] = await Promise.all([
     verifyPaymentMethod(stripe, work),
     stripe.subscriptions.list({ customer: work.customer, status: "all", limit: 100 }),
-    validateCheckoutPrice(stripe, { stripePrice: work.price, cycle: work.cycle }),
+    validateCheckoutPrice(stripe, { stripePrice: work.price, cycle: work.cycle }, work.mode),
   ]);
   if (subscriptions.has_more || subscriptions.data.some(s => s.status !== "canceled" && s.status !== "incomplete_expired")) {
     return { outcome: "verification" };
@@ -137,7 +139,7 @@ async function settleCanceledInvoices(stripe: Provider, work: Work, subscription
   if (invoiced.has_more || invoiced.data.length > 1) return "verification";
   const invoice = invoiced.data[0];
   if (!invoice) return "canceled";
-  if (invoice.livemode !== false || providerId(invoice.customer) !== work.customer
+  if (invoice.livemode !== (work.mode === "live") || providerId(invoice.customer) !== work.customer
     || providerId(invoice.parent?.subscription_details?.subscription) !== subscription
     || invoice.currency !== "eur" || invoice.billing_reason !== "subscription_create") return "verification";
   if (invoice.status === "void" && invoice.amount_paid === 0) return "canceled";
@@ -158,7 +160,7 @@ async function settleCanceledInvoices(stripe: Provider, work: Work, subscription
   const payments = await stripe.invoicePayments.list({ invoice: invoice.id, limit: 3 });
   const paid = payments.data.filter(payment => payment.status === "paid");
   const payment = paid[0];
-  if (payments.has_more || paid.length !== 1 || payment.livemode !== false || payment.currency !== "eur"
+  if (payments.has_more || paid.length !== 1 || payment.livemode !== (work.mode === "live") || payment.currency !== "eur"
     || providerId(payment.invoice) !== invoice.id || payment.amount_paid !== expected || payment.payment.type !== "payment_intent") {
     return "verification";
   }
@@ -166,10 +168,10 @@ async function settleCanceledInvoices(stripe: Provider, work: Work, subscription
   if (!intentId) return "verification";
   const intent = await stripe.paymentIntents.retrieve(intentId);
   const chargeId = providerId(intent.latest_charge);
-  if (!chargeId || intent.id !== intentId || intent.livemode !== false || providerId(intent.customer) !== work.customer
+  if (!chargeId || intent.id !== intentId || intent.livemode !== (work.mode === "live") || providerId(intent.customer) !== work.customer
     || intent.status !== "succeeded" || intent.currency !== "eur" || intent.amount_received !== expected) return "verification";
   const charge = await stripe.charges.retrieve(chargeId);
-  if (charge.id !== chargeId || charge.livemode !== false || providerId(charge.customer) !== work.customer
+  if (charge.id !== chargeId || charge.livemode !== (work.mode === "live") || providerId(charge.customer) !== work.customer
     || providerId(charge.payment_intent) !== intent.id || charge.disputed || charge.currency !== "eur"
     || charge.status !== "succeeded" || charge.amount_captured !== expected || !await rememberCharge(charge.id)) return "verification";
   const refunds = await stripe.refunds.list({ charge: charge.id, limit: 10 });
@@ -205,7 +207,7 @@ async function cancel(stripe: Provider, work: Work, rememberSubscription: (subsc
   }
   if (!subscriptionId) return result("verification");
   const subscription = await stripe.subscriptions.retrieve(subscriptionId);
-  if (subscription.id !== subscriptionId || subscription.livemode !== false
+  if (subscription.id !== subscriptionId || subscription.livemode !== (work.mode === "live")
     || providerId(subscription.customer) !== work.customer || subscription.items.has_more
     || subscription.items.data.length !== 1 || subscription.items.data[0]?.price.id !== work.price
     || !await rememberSubscription(subscriptionId)) return result("verification");
@@ -219,38 +221,40 @@ async function cancel(stripe: Provider, work: Work, rememberSubscription: (subsc
   } else if (ended.status !== "canceled" && ["released", "completed"].includes(schedule.status)) {
     ended = await stripe.subscriptions.cancel(subscriptionId, { invoice_now: false, prorate: false });
   }
-  if (ended.id !== subscriptionId || ended.status !== "canceled" || ended.livemode !== false
+  if (ended.id !== subscriptionId || ended.status !== "canceled" || ended.livemode !== (work.mode === "live")
     || providerId(ended.customer) !== work.customer) return result("verification");
   return result(await settleCanceledInvoices(stripe, work, subscriptionId, rememberCharge));
 }
 
 export async function processTestTrialSchedule(admin: Admin, stripe: Provider, account: string, action: Action,
-  target: { owner: string; attempt: string } | { event: string }, now = Date.now) {
-  const response = await admin.rpc("claim_test_trial_schedule", { p_account: account, p_action: action,
+  target: { owner: string; attempt: string } | { event: string }, now = Date.now, mode: StripeMode = "test") {
+  const response = await stripeOperation(admin, mode, "claim_test_trial_schedule", { p_account: account, p_action: action,
     ...("event" in target ? { p_event: target.event } : { p_owner: target.owner, p_attempt: target.attempt }),
   });
   if (response.error) throw new Error("SCHEDULE_CLAIM_FAILED");
   if (response.data === null) return "unavailable";
-  const work = claim.parse(response.data);
-  if (work.status !== "claimed") return work.status;
+  const payload = claim.parse(response.data);
+  if (payload.status !== "claimed") return payload.status;
+  const work = { ...payload, mode };
+  if (work.session && !work.session.startsWith(`cs_${mode}_`)) throw new Error("SCHEDULE_SESSION_SCOPE");
   const args = { p_account: account, p_attempt: work.id, p_lease: work.lease };
   let resolution: Resolution;
   try {
     if ((await stripe.accounts.retrieveCurrent()).id !== account) throw new Error("STRIPE_ACCOUNT_MISMATCH");
     resolution = action === "cancel" ? await cancel(stripe, work, async subscription => {
-      const registered = await admin.rpc("remember_test_trial_cancel_subscription", { ...args, p_subscription: subscription });
+      const registered = await stripeOperation(admin, mode, "remember_test_trial_cancel_subscription", { ...args, p_subscription: subscription });
       return !registered.error && registered.data === true;
     }, async charge => {
-      const registered = await admin.rpc("remember_test_trial_cancel_charge", { ...args, p_charge: charge });
+      const registered = await stripeOperation(admin, mode, "remember_test_trial_cancel_charge", { ...args, p_charge: charge });
       return !registered.error && registered.data === true;
     }) : await plan(stripe, work, async (method) => {
-      const permission = await admin.rpc("authorize_test_trial_schedule_create", { ...args, p_method: method });
+      const permission = await stripeOperation(admin, mode, "authorize_test_trial_schedule_create", { ...args, p_method: method });
       return !permission.error && permission.data === true;
     }, now);
   } catch {
     resolution = { outcome: "verification" };
   }
-  const finish = await admin.rpc("finish_test_trial_schedule", { ...args, p_outcome: resolution.outcome,
+  const finish = await stripeOperation(admin, mode, "finish_test_trial_schedule", { ...args, p_outcome: resolution.outcome,
     ...(resolution.schedule ? { p_schedule: resolution.schedule } : {}),
   });
   if (finish.error || finish.data !== true) throw new Error("SCHEDULE_FINISH_FAILED");

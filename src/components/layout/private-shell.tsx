@@ -18,7 +18,7 @@ export async function PrivateShell({ children, current, dossier }: { children: R
   const [incidentSummary, operationsHealth] = accessContext.isPlatformAdmin
     ? await Promise.all([getPaymentIncidentSummary().catch(() => null), getBillingOperationsHealth()])
     : [null, null];
-  const paymentIncidentCount = incidentSummary?.test.actionRequired;
+  const paymentIncidentCount = incidentSummary ? incidentSummary.test.actionRequired + incidentSummary.live.actionRequired : undefined;
   const infrastructureCount = infrastructureBadgeCount(operationsHealth?.anomalies
     ? countBillingOperationReviews(operationsHealth.anomalies).toReview : undefined);
   const showReleaseNotice = profile?.last_seen_version !== APP_VERSION;

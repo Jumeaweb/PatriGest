@@ -37,10 +37,11 @@ test("construit les destinations canoniques de chaque vue", () => {
   assert.equal(getAccountViewHref("data"), "/parametres/compte?vue=donnees");
 });
 
-test("rend une seule vue contextuelle et limite un compte suspendu à l'abonnement", () => {
+test("limite un compte suspendu aux vues Abonnement, Factures et Résiliation", () => {
   const page = readFileSync(new URL("../../app/parametres/compte/page.tsx", import.meta.url), "utf8");
   assert.match(page, /trialState\.enforcementEnabled && isAccountTrialRestricted/);
-  assert.match(page, /const current = trialRestricted \? "subscription" : getAccountView\(query\.vue\)/);
+  assert.match(page, /const requested = getAccountView\(query\.vue\)/);
+  assert.match(page, /trialRestricted && requested !== "invoices" && requested !== "cancellation" \? "subscription" : requested/);
   assert.match(page, /<AccountNavigation current=\{current\} subscriptionOnly=\{trialRestricted\} \/>/);
   assert.match(page, /current === "profile"/);
   assert.match(page, /current === "email"/);
@@ -67,20 +68,17 @@ test("conserve les réglages existants dans Profil et une navigation horizontale
 
 test("les futurs services restent informatifs et réutilisent la tarification centrale", () => {
   const views = readFileSync(new URL("./components/account-service-views.tsx", import.meta.url), "utf8");
-  assert.match(views, /import \{ PRICING_PLANS \} from "@\/lib\/pricing"/);
+  assert.match(views, /import \{ COMMERCIAL_PRICING_PLANS \} from "@\/lib\/pricing"/);
   assert.match(views, /Les abonnements PatriGest ne sont pas encore disponibles/);
-  assert.match(views, /aucun forfait attribué/);
-  assert.match(views, /plan\.subscriptionAvailability === "planned"/);
-  assert.match(views, /unavailable \? "Indisponible" : "Disponible"/);
-  assert.match(views, /Cette formule sera proposée ultérieurement/);
+  assert.match(views, /Vous n’avez pas de période payée confirmée/);
   assert.doesNotMatch(views, /Capacités supplémentaires prévues|DOSSIER_CAPACITIES/);
   assert.match(views, /href="\/tarifs"/);
-  assert.match(views, /Aucune facture n’est disponible/);
+  assert.match(views, /Aucune facture disponible/);
   assert.match(views, /Aucune action de résiliation n’est nécessaire ou possible actuellement/);
   assert.match(views, /Export ZIP à venir/);
   assert.match(views, /inclus sans supplément dans tous les forfaits/);
   assert.match(views, /PAT-EXPORT-01/);
-  assert.doesNotMatch(views, /Télécharger|Résilier maintenant|S’abonner|date de renouvellement :|Visa|Mastercard/i);
+  assert.doesNotMatch(views, /Résilier maintenant|date de renouvellement :|Visa|Mastercard/i);
 });
 
 test("intègre le statut au Profil sans conserver l’ancienne carte Compte", () => {

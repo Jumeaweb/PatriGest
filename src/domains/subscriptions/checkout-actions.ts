@@ -5,22 +5,23 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { checkoutCycle, CheckoutError, checkoutMessages } from "./checkout";
 import { changeTestTrialSchedule, openTestCheckout } from "./checkout-service";
-import { openBillingPortal } from "./billing-account-service";
+import { cancelTestBillingAtCadence, openBillingPortal, planTestCadenceChange, resumeTestBillingRenewal } from "./billing-account-service";
 
 export async function startTestCheckout(_previous: { error: string | null }, form: FormData): Promise<{ error: string | null }> {
   const input = z.object({ cycle: checkoutCycle, version: z.string().regex(/^[0-9a-f]{32}$/),
-    consent: z.literal("yes"), conversion: z.union([z.literal("yes"), z.null()]) }).safeParse({
+    consent: z.literal("yes"), conversion: z.union([z.literal("yes"), z.null()]), mode: z.enum(["test", "live"]) }).safeParse({
     cycle: form.get("cycle"), version: form.get("version"), consent: form.get("consent"), conversion: form.get("conversion"),
+    mode: form.get("mode") ?? "test",
   });
   if (!input.success) return { error: "Sélectionnez une périodicité et confirmez les conditions de souscription." };
   let url: string;
   try {
     const offer = { cycle: input.data.cycle, version: input.data.version, conversion: input.data.conversion === "yes" };
     try {
-      url = await openTestCheckout(offer);
+      url = await openTestCheckout(offer, input.data.mode);
     } catch (error) {
       if (!(error instanceof CheckoutError) || error.issue !== "expired") throw error;
-      url = await openTestCheckout(offer);
+      url = await openTestCheckout(offer, input.data.mode);
     }
   } catch (error) {
     if (error instanceof CheckoutError) return { error: error.message };
@@ -43,12 +44,12 @@ export async function startBillingPortal(): Promise<{ error: string | null }> {
 }
 
 export async function updateTestTrialSchedule(_previous: { error: string | null }, form: FormData) {
-  const input = z.object({ attempt: z.uuid(), operation: z.enum(["plan", "cancel"]) }).safeParse({
-    attempt: form.get("attempt"), operation: form.get("operation"),
+  const input = z.object({ attempt: z.uuid(), operation: z.enum(["plan", "cancel"]), mode: z.enum(["test", "live"]) }).safeParse({
+    attempt: form.get("attempt"), operation: form.get("operation"), mode: form.get("mode") ?? "test",
   });
   if (!input.success) return { error: "Action indisponible pour cette tentative." };
   try {
-    const result = await changeTestTrialSchedule(input.data.attempt, input.data.operation);
+    const result = await changeTestTrialSchedule(input.data.attempt, input.data.operation, input.data.mode);
     revalidatePath("/parametres/compte");
     switch (result) {
       case "scheduled":
@@ -67,4 +68,45 @@ export async function updateTestTrialSchedule(_previous: { error: string | null 
   } catch {
     return { error: "L’opération n’a pas pu être confirmée. Réessayez depuis la même tentative." };
   }
+}
+
+export async function resumeBillingRenewal(_previous: { error: string | null; confirmed: boolean }, form: FormData) {
+  const cancelAt = z.iso.datetime({ offset: true }).safeParse(form.get("cancelAt"));
+  const failure = { error: "Impossible de confirmer la reprise du renouvellement. Vérifiez la situation dans le portail Stripe.", confirmed: false };
+  if (!cancelAt.success || form.get("confirm") !== "yes") return failure;
+  try {
+    if (!await resumeTestBillingRenewal(cancelAt.data)) return failure;
+  } catch {
+    return failure;
+  }
+  revalidatePath("/parametres/compte");
+  return { error: null, confirmed: true };
+}
+
+export async function planBillingCadence(_previous: { error: string | null }, form: FormData) {
+  const input = z.object({ effective: z.iso.datetime({ offset: true }), cycle: checkoutCycle, confirm: z.literal("yes") })
+    .safeParse({ effective: form.get("effective"), cycle: form.get("cycle"), confirm: form.get("confirm") });
+  if (!input.success) return { error: "Confirmez la nouvelle périodicité et sa date d’effet." };
+  try {
+    if (await planTestCadenceChange(input.data.effective, input.data.cycle)) {
+      revalidatePath("/parametres/compte");
+      return { error: null };
+    }
+  } catch {
+    return { error: "La programmation n’a pas pu être confirmée. Réessayez avec les mêmes informations." };
+  }
+  return { error: "Le changement est indisponible pour cette échéance. Vérifiez la résiliation ou la programmation existante." };
+}
+
+export async function cancelBillingAtCadence(_previous: { error: string | null; confirmed: boolean }, form: FormData) {
+  const effective = z.iso.datetime({ offset: true }).safeParse(form.get("effective"));
+  const failure = { error: "La résiliation n’est pas encore confirmée par Stripe. Actualisez et reprenez la même demande.", confirmed: false };
+  if (!effective.success || form.get("confirm") !== "yes") return failure;
+  try {
+    if (!await cancelTestBillingAtCadence(effective.data)) return failure;
+  } catch {
+    return failure;
+  }
+  revalidatePath("/parametres/compte");
+  return { error: null, confirmed: true };
 }

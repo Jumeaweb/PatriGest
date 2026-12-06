@@ -6,7 +6,7 @@ import { PublicHeader } from "@/components/marketing/public-header";
 
 export const metadata: Metadata = {
   title: "Tarifs",
-  description: "Découvrez la formule Essentiel de PatriGest et les formules prévues pour la suite.",
+  description: "Découvrez les tarifs et les conditions de la formule Essentiel de PatriGest.",
   alternates: {
     canonical: "/tarifs",
   },
@@ -35,7 +35,7 @@ export default function PricingPage() {
         <div className="relative z-10 mx-auto max-w-3xl">
           <p className="text-sm font-bold uppercase tracking-[0.16em] text-brand-accent">Tarifs PatriGest</p>
           <h1 id="pricing-title" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl">Des tarifs simples et accessibles</h1>
-          <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-[#64748B] sm:text-lg">La formule Essentiel comprend 2 dossiers actifs par utilisateur. La facturation annuelle permet d’économiser environ 17 %.</p>
+          <p className="mx-auto mt-5 max-w-2xl text-base leading-7 text-[#64748B] sm:text-lg">La formule Essentiel comprend 2 dossiers actifs par utilisateur. L’essai gratuit dure 30 jours et ne nécessite pas de carte bancaire.</p>
           <p className="mx-auto mt-5 w-fit rounded-full border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-900">Présentation commerciale uniquement · La souscription en ligne n’est pas encore disponible.</p>
         </div>
       </section>

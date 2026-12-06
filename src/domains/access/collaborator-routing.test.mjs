@@ -240,6 +240,15 @@ test("une session absente ou expirée conserve la destination et l'invitation d'
   assert.deepEqual(flow.state.mutations, []);
 });
 
+test("l’accès public à la résiliation revient à la rubrique authentifiée après connexion", async () => {
+  const flow = harness();
+  assert.equal((await flow.render("/resilier-mon-abonnement")).allowed, true);
+  assert.equal((await flow.render("/parametres/compte?vue=resiliation&next=https://exemple.invalid")).redirect,
+    "/connexion?next=%2Fparametres%2Fcompte%3Fvue%3Dresiliation");
+  assert.equal((await flow.render("/parametres/compte?vue=profil")).redirect, "/connexion");
+  assert.deepEqual(flow.state.mutations, []);
+});
+
 test("sans invitation valide, la reprise collaborateur se termine avec une action adaptée", async () => {
   for (const options of [
     { includeInvitation: false },

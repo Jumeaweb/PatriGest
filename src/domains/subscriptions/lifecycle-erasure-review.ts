@@ -1,5 +1,6 @@
 import type Stripe from "stripe";
 import { z } from "zod";
+import type { StripeMode } from "./stripe-mode";
 
 const customerSchema = z.object({
   account: z.string().regex(/^acct_[A-Za-z0-9]+$/),
@@ -18,9 +19,9 @@ type Provider = Pick<Stripe, "accounts" | "subscriptions" | "subscriptionSchedul
 type Customer = z.infer<typeof customerSchema>;
 type Finding = "unavailable" | "provider_scope" | "incomplete_inventory" | "active_contract" | "unsettled_payment" | "clear";
 
-export async function inspectErasureStripeCustomer(provider: Provider, subject: Customer): Promise<Finding> {
+export async function inspectErasureStripeCustomer(provider: Provider, subject: Customer, mode: StripeMode = "test"): Promise<Finding> {
   try {
-    if (subject.mode !== "test" || (await provider.accounts.retrieveCurrent()).id !== subject.account) return "provider_scope";
+    if (subject.mode !== mode || (await provider.accounts.retrieveCurrent()).id !== subject.account) return "provider_scope";
     const filter = { customer: subject.customer, limit: 100 };
     const [subscriptions, schedules, checkout, invoices, charges] = await Promise.all([
       provider.subscriptions.list({ ...filter, status: "all" }), provider.subscriptionSchedules.list(filter),
@@ -28,7 +29,7 @@ export async function inspectErasureStripeCustomer(provider: Provider, subject: 
     ]);
     if ([subscriptions, schedules, checkout, invoices, charges].some(list => list.has_more)) return "incomplete_inventory";
     const all = [...subscriptions.data, ...schedules.data, ...checkout.data, ...invoices.data, ...charges.data];
-    if (all.some(row => row.livemode !== false || (typeof row.customer === "string" ? row.customer : row.customer?.id) !== subject.customer)) {
+    if (all.some(row => row.livemode !== (mode === "live") || (typeof row.customer === "string" ? row.customer : row.customer?.id) !== subject.customer)) {
       return "provider_scope";
     }
     if (subscriptions.data.some(row => !["canceled", "incomplete_expired"].includes(row.status))

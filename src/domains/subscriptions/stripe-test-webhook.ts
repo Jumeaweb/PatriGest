@@ -7,7 +7,9 @@ import { publishObservedSubscription, stripeTestBillingEnabled, verifyAndProject
 // @ts-expect-error Node's strip-types maintenance scripts require the source extension.
 import { inspectStripePaymentIncident } from "./stripe-payment-incidents.ts";
 
-export const stripeApiVersion = "2026-11-18.endive";
+// @ts-expect-error The Node fixtures import TypeScript source directly.
+import { stripeApiVersion, stripeModeConfig, stripeOperation, type StripeMode } from "./stripe-mode.ts";
+export { stripeApiVersion };
 const allowedSnapshotVersions = new Set(["2026-10-28.endive", "2026-11-18.endive"]);
 
 export const stripeTestEvents = {
@@ -68,11 +70,7 @@ export function testStripeClient(key: string) {
 }
 
 export function stripeTestWebhookConfig() {
-  const key = process.env.STRIPE_TEST_SECRET_KEY;
-  const account = process.env.STRIPE_TEST_ACCOUNT_ID;
-  if (process.env.STRIPE_TEST_WEBHOOK_ENABLED !== "true" || !key || !/^(sk|rk)_test_[a-zA-Z0-9]+$/.test(key)
-    || !account || !/^acct_[a-zA-Z0-9]+$/.test(account)) return null;
-  return { key, account };
+  return stripeModeConfig("test", "WEBHOOK");
 }
 
 function providerId(value: unknown): string | null {
@@ -82,15 +80,26 @@ function providerId(value: unknown): string | null {
 }
 
 export function stripeEventRecord(event: Stripe.Event, account: string, disputeCustomer?: string): EventRecord | null {
-  if (event.livemode !== false || (event.account && event.account !== account)
+  return readStripeSnapshot(event, account, "test", disputeCustomer);
+}
+
+export function stripeLiveEventRecord(event: Stripe.Event, account: string, disputeCustomer?: string): EventRecord | null {
+  return readStripeSnapshot(event, account, "live", disputeCustomer);
+}
+
+function readStripeSnapshot(event: Stripe.Event, account: string, mode: "test" | "live", disputeCustomer?: string): EventRecord | null {
+  if (event.livemode !== (mode === "live") || (event.account && event.account !== account)
     || (event.context && event.context !== account)) throw new Error("CONTEXT_REJECTED");
-  if (typeof event.api_version !== "string" || !allowedSnapshotVersions.has(event.api_version)) {
+  if (typeof event.api_version !== "string" || !allowedSnapshotVersions.has(event.api_version)
+    || (mode === "live" && event.api_version !== stripeApiVersion)) {
     throw new Error("SNAPSHOT_VERSION_REJECTED");
   }
   const type = eventType.safeParse(event.type);
   if (!type.success) return null;
-  const object = z.object({ id: objectId, customer: z.unknown().optional() }).parse(event.data.object);
-  if (!object.id.startsWith(objectPrefixes[stripeTestEvents[type.data]])) throw new Error("OBJECT_REJECTED");
+  const object = z.object({ id: objectId, customer: z.unknown().optional(), livemode: z.boolean().optional() }).parse(event.data.object);
+  const kind = stripeTestEvents[type.data];
+  if ((object.livemode !== undefined && object.livemode !== event.livemode)
+    || !object.id.startsWith(kind === "checkout" ? "cs_" + mode + "_" : objectPrefixes[kind])) throw new Error("OBJECT_REJECTED");
   const previous = z.object({ customer: z.unknown().optional() }).safeParse(event.data.previous_attributes);
   const customer = customerId.safeParse(providerId(object.customer)
     ?? (stripeTestEvents[type.data] === "dispute" ? disputeCustomer : undefined)
@@ -100,13 +109,13 @@ export function stripeEventRecord(event: Stripe.Event, account: string, disputeC
     created: new Date(z.number().int().positive().parse(event.created) * 1000).toISOString() };
 }
 
-export async function resolveStripeEventRecord(event: Stripe.Event, account: string, stripe: Pick<Stripe, "accounts" | "charges" | "disputes" | "refunds">) {
-  const record = stripeEventRecord(event, account);
+export async function resolveStripeEventRecord(event: Stripe.Event, account: string, stripe: Pick<Stripe, "accounts" | "charges" | "disputes" | "refunds">, mode: StripeMode = "test") {
+  const record = readStripeSnapshot(event, account, mode);
   if (record || (event.type !== "charge.dispute.created" && event.type !== "charge.dispute.updated"
     && event.type !== "charge.dispute.closed")) return record;
   if ((await stripe.accounts.retrieveCurrent()).id !== account) throw new Error("CONTEXT_REJECTED");
-  const incident = await inspectStripePaymentIncident(stripe, event.data.object.id);
-  return incident ? stripeEventRecord(event, account, incident.customer) : null;
+  const incident = await inspectStripePaymentIncident(stripe, event.data.object.id, undefined, mode === "live");
+  return incident ? readStripeSnapshot(event, account, mode, incident.customer) : null;
 }
 
 const bodyLimit = 1024 * 1024;
@@ -131,6 +140,7 @@ export async function receiveStripeTestWebhook(request: Request, input: {
   stripe: Pick<Stripe, "webhooks">; account: string; signatureSecret: string;
   enqueue: (event: EventRecord) => Promise<boolean>; schedule: (id: string) => void;
   resolveDispute?: (event: Stripe.Event) => Promise<EventRecord | null>;
+  mode?: StripeMode;
 }) {
   const signature = request.headers.get("stripe-signature");
   if (!signature) return new Response(null, { status: 400 });
@@ -139,7 +149,7 @@ export async function receiveStripeTestWebhook(request: Request, input: {
   try {
     const payload = await rawWebhookBody(request);
     event = input.stripe.webhooks.constructEvent(payload, signature, input.signatureSecret);
-    record = stripeEventRecord(event, input.account);
+    record = readStripeSnapshot(event, input.account, input.mode ?? "test");
   } catch {
     return new Response(null, { status: 400 });
   }
@@ -155,18 +165,18 @@ export async function receiveStripeTestWebhook(request: Request, input: {
 
 type Provider = Pick<Stripe, "checkout" | "setupIntents" | "paymentMethods" | "subscriptions" | "subscriptionSchedules" | "invoices"
   | "invoicePayments" | "paymentIntents" | "charges" | "disputes" | "refunds">;
-function matches(object: { id: string; livemode: boolean; customer: unknown }, work: Work) {
-  return object.id === work.object && object.livemode === false && providerId(object.customer) === work.customer;
+function matches(object: { id: string; livemode: boolean; customer: unknown }, work: Work, mode: StripeMode) {
+  return object.id === work.object && object.livemode === (mode === "live") && providerId(object.customer) === work.customer;
 }
 
 async function synchronizeSession(stripe: Provider, session: Stripe.Checkout.Session, work: Work,
-  knownSetup?: Stripe.SetupIntent): Promise<EventResolution> {
+  providerMode: StripeMode, knownSetup?: Stripe.SetupIntent): Promise<EventResolution> {
   const attempt = z.uuid().safeParse(session.client_reference_id);
   const status = sessionStatus.safeParse(session.status);
   const mode = sessionMode.safeParse(session.mode);
   if (!attempt.success || !status.success || session.metadata?.patrigest_attempt !== attempt.data
-    || session.livemode !== false || providerId(session.customer) !== work.customer
-    || !session.id.startsWith("cs_test_") || !mode.success) {
+    || session.livemode !== (providerMode === "live") || providerId(session.customer) !== work.customer
+    || !session.id.startsWith(`cs_${providerMode}_`) || !mode.success) {
     return { outcome: "ignored", code: "SESSION_MISMATCH" };
   }
   const sync: Sync = { attempt: attempt.data, session: session.id, status: status.data, mode: mode.data };
@@ -174,7 +184,7 @@ async function synchronizeSession(stripe: Provider, session: Stripe.Checkout.Ses
   if (session.mode === "setup" && setupId) {
     const setup = knownSetup ?? await stripe.setupIntents.retrieve(setupId);
     const checked = setupStatus.safeParse(setup.status);
-    if (setup.id !== setupId || !checked.success || setup.livemode !== false || providerId(setup.customer) !== work.customer
+    if (setup.id !== setupId || !checked.success || setup.livemode !== (providerMode === "live") || providerId(setup.customer) !== work.customer
       || setup.metadata?.patrigest_attempt !== attempt.data) return { outcome: "ignored", code: "SETUP_MISMATCH" };
     if (status.data === "complete" && checked.data !== "succeeded") return { outcome: "retry", code: "SETUP_NOT_READY" };
     sync.setup = { id: setup.id, status: checked.data };
@@ -185,17 +195,17 @@ async function synchronizeSession(stripe: Provider, session: Stripe.Checkout.Ses
 }
 
 export async function observeStripeTestEvent(stripe: Provider, work: Work,
-  billing?: { admin: SupabaseClient<Database>; account: string }): Promise<EventResolution> {
+  billing?: { admin: SupabaseClient<Database>; account: string }, mode: StripeMode = "test"): Promise<EventResolution> {
   const kind = stripeTestEvents[work.type];
-  if (!work.object.startsWith(objectPrefixes[kind])) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
+  if (!work.object.startsWith(kind === "checkout" ? `cs_${mode}_` : objectPrefixes[kind])) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
   if (kind === "checkout") {
     const session = await stripe.checkout.sessions.retrieve(work.object);
-    return matches(session, work) ? synchronizeSession(stripe, session, work) : { outcome: "ignored", code: "SESSION_MISMATCH" };
+    return matches(session, work, mode) ? synchronizeSession(stripe, session, work, mode) : { outcome: "ignored", code: "SESSION_MISMATCH" };
   }
   if (kind === "setup") {
     const setup = await stripe.setupIntents.retrieve(work.object);
     const attempt = z.uuid().safeParse(setup.metadata?.patrigest_attempt);
-    if (!matches(setup, work) || !attempt.success) {
+    if (!matches(setup, work, mode) || !attempt.success) {
       return { outcome: "ignored", code: "SETUP_MISMATCH" };
     }
     const sessions = await stripe.checkout.sessions.list({ customer: work.customer, limit: 100,
@@ -204,42 +214,42 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
       && providerId(s.setup_intent) === setup.id);
     if (sessions.has_more || matching.length !== 1) return { outcome: "retry", code: "SESSION_NOT_READY" };
     const session = await stripe.checkout.sessions.retrieve(matching[0].id);
-    return synchronizeSession(stripe, session, work, setup);
+    return synchronizeSession(stripe, session, work, mode, setup);
   }
   if (kind === "invoice") {
     const invoice = await stripe.invoices.retrieve(work.object);
-    if (!matches(invoice, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
+    if (!matches(invoice, work, mode)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
     if (billing && invoice.status === "paid") {
       const subscription = providerId(invoice.parent?.subscription_details?.subscription);
       if (subscription && invoice.billing_reason === "subscription_create" && invoice.amount_paid > 0) {
-        const cancellation = await billing.admin.rpc("requeue_test_trial_cancellation_for_paid_invoice", {
+        const cancellation = await stripeOperation(billing.admin, mode, "requeue_test_trial_cancellation_for_paid_invoice", {
           p_account: billing.account, p_event: work.id, p_lease: work.lease, p_subscription: subscription,
         });
         if (cancellation.error) return { outcome: "retry", code: "TRIAL_CANCELLATION_LOOKUP_FAILED" };
         if (cancellation.data === true) return { outcome: "processed", code: "TRIAL_LATE_INVOICE_OBSERVED" };
       }
-      return { outcome: "processed", code: await verifyAndProjectPaidInvoice(billing.admin, stripe, billing.account, work, invoice) };
+      return { outcome: "processed", code: await verifyAndProjectPaidInvoice(billing.admin, stripe, billing.account, work, invoice, mode) };
     }
     return { outcome: "processed", code: "OBSERVED_ONLY" };
   }
   if (kind === "subscription") {
     const subscription = await stripe.subscriptions.retrieve(work.object);
-    if (!matches(subscription, work)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
-    if (billing) await publishObservedSubscription(billing.admin, billing.account, work.id, work.lease, subscription);
+    if (!matches(subscription, work, mode)) return { outcome: "ignored", code: "OBJECT_MISMATCH" };
+    if (billing) await publishObservedSubscription(billing.admin, billing.account, work.id, work.lease, subscription, mode);
     return { outcome: "processed", code: "OBSERVED_ONLY" };
   }
   if (kind === "charge" || kind === "dispute") {
     if (!billing) return { outcome: "retry", code: "BILLING_REVIEW_DISABLED" };
-    const snapshot = await inspectStripePaymentIncident(stripe, work.object, work.customer);
+    const snapshot = await inspectStripePaymentIncident(stripe, work.object, work.customer, mode === "live");
     if (!snapshot) return { outcome: "ignored", code: "INCIDENT_MISMATCH" };
     if (kind === "charge" && work.type === "charge.refunded") {
-      const compensation = await billing.admin.rpc("is_test_trial_cancellation_refund", {
+      const compensation = await stripeOperation(billing.admin, mode, "is_test_trial_cancellation_refund", {
         p_account: billing.account, p_event: work.id, p_lease: work.lease,
       });
       if (compensation.error) return { outcome: "retry", code: "TRIAL_CANCELLATION_LOOKUP_FAILED" };
       if (compensation.data === true) return { outcome: "processed", code: "TRIAL_CANCELLATION_REFUND" };
     }
-    const result = await billing.admin.rpc("record_test_payment_incident_details", {
+    const result = await stripeOperation(billing.admin, mode, "record_test_payment_incident_details", {
       p_account: billing.account, p_event: work.id, p_lease: work.lease, p_intent: snapshot.intent,
       p_kind: snapshot.kind, p_status: snapshot.status, p_refunded: snapshot.refunded, p_captured: snapshot.captured,
       p_amount: snapshot.amount, p_stripe_reason: snapshot.reason, p_stripe_status: snapshot.stripeStatus, p_reply_by: snapshot.replyBy,
@@ -249,34 +259,37 @@ export async function observeStripeTestEvent(stripe: Provider, work: Work,
   }
   const object = kind === "paymentMethod" ? await stripe.paymentMethods.retrieve(work.object)
     : await stripe.subscriptionSchedules.retrieve(work.object);
-  return matches(object, work) ? { outcome: "processed", code: "OBSERVED_ONLY" }
+  return matches(object, work, mode) ? { outcome: "processed", code: "OBSERVED_ONLY" }
     : { outcome: "ignored", code: "OBJECT_MISMATCH" };
 }
 
-export async function enqueueStripeTestEvent(admin: SupabaseClient<Database>, account: string, record: EventRecord) {
-  const result = await admin.rpc("receive_test_stripe_event", { p_account: account, p_event: record.id,
+export async function enqueueStripeTestEvent(admin: SupabaseClient<Database>, account: string, record: EventRecord, mode: StripeMode = "test") {
+  const result = await stripeOperation(admin, mode, "receive_test_stripe_event", { p_account: account, p_event: record.id,
     p_type: record.type, p_object: record.object, p_customer: record.customer, p_created: record.created });
   if (result.error || result.data === null) throw new Error("STRIPE_WEBHOOK_ENQUEUE_FAILED");
-  return result.data;
+  return result.data === true;
 }
 
-export async function processStripeTestEvent(admin: SupabaseClient<Database>, stripe: Stripe, account: string, event?: string) {
-  const claim = await admin.rpc("claim_test_stripe_event", { p_account: account, ...(event ? { p_event: event } : {}) });
+export async function processStripeTestEvent(admin: SupabaseClient<Database>, stripe: Stripe, account: string, event?: string, mode: StripeMode = "test") {
+  const claim = await stripeOperation(admin, mode, "claim_test_stripe_event", { p_account: account, ...(event ? { p_event: event } : {}) });
   if (claim.error) throw new Error("STRIPE_WEBHOOK_CLAIM_FAILED");
   if (claim.data === null) return false;
   const work = stripeEventLease.parse(claim.data);
   let resolution: EventResolution;
   try {
+    const billingEnabled = mode === "live" ? !!stripeModeConfig("live", "BILLING") : stripeTestBillingEnabled();
     if ((await stripe.accounts.retrieveCurrent()).id !== account) {
       resolution = { outcome: "retry", code: "STRIPE_ACCOUNT_MISMATCH" };
+    } else if (mode === "live" && !billingEnabled) {
+      resolution = { outcome: "retry", code: "BILLING_DISABLED" };
     } else {
-      resolution = await observeStripeTestEvent(stripe, work, stripeTestBillingEnabled() ? { admin, account } : undefined);
+      resolution = await observeStripeTestEvent(stripe, work, billingEnabled ? { admin, account } : undefined, mode);
     }
   } catch {
     resolution = { outcome: "retry", code: "STRIPE_READ_FAILED" };
   }
   const { sync } = resolution;
-  const finish = await admin.rpc("finish_test_stripe_event", { p_account: account, p_event: work.id,
+  const finish = await stripeOperation(admin, mode, "finish_test_stripe_event", { p_account: account, p_event: work.id,
     p_lease: work.lease, p_outcome: resolution.outcome, p_code: resolution.code, ...(sync ? {
       p_attempt: sync.attempt, p_session: sync.session, p_session_status: sync.status, p_mode: sync.mode,
       ...(sync.setup ? { p_setup: sync.setup.id, p_setup_status: sync.setup.status } : {}),

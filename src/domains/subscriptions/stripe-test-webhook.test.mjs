@@ -3,7 +3,7 @@ import test from "node:test";
 import { isStripeWebhookPost } from "../../lib/supabase/proxy-route-policy.ts";
 import {
   observeStripeTestEvent, processStripeTestEvent, receiveStripeTestWebhook, stripeApiVersion, stripeEventRecord,
-  stripeTestEvents, testStripeClient,
+  stripeLiveEventRecord, stripeTestEvents, testStripeClient,
 } from "./stripe-test-webhook.ts";
 
 const stripe = testStripeClient("sk_test_fixture");
@@ -72,6 +72,36 @@ test("refuse signature incorrecte, corps altéré, live, contexte et version inc
     assert.equal((await input.result).status, 400);
     assert.deepEqual(input.calls, []);
   }
+});
+
+test("l’analyse d’un Snapshot Live est distincte du chemin Test et exige la version Live épinglée", () => {
+  const live = { ...snapshot, livemode: true, data: { object: { ...session, id: "cs_live_fixture", livemode: true } } };
+  assert.equal(stripeLiveEventRecord(live, account).object, "cs_live_fixture");
+  assert.throws(() => stripeEventRecord(live, account), /CONTEXT_REJECTED/);
+  assert.throws(() => stripeLiveEventRecord(snapshot, account), /CONTEXT_REJECTED/);
+  assert.throws(() => stripeLiveEventRecord(live, "acct_other"), /CONTEXT_REJECTED/);
+  assert.throws(() => stripeLiveEventRecord({ ...live, api_version: snapshotVersions[0] }, account), /SNAPSHOT_VERSION_REJECTED/);
+  assert.throws(() => stripeLiveEventRecord({ ...live, data: { object: { ...live.data.object, id: sessionId } } }, account), /OBJECT_REJECTED/);
+  assert.throws(() => stripeLiveEventRecord({ ...live, data: { object: { ...live.data.object, livemode: false } } }, account), /OBJECT_REJECTED/);
+});
+
+test("l’entrée Live vérifie son propre secret, le mode et le compte avant toute persistance", async () => {
+  const liveSecret = "whsec_live_fixture";
+  const live = { ...snapshot, livemode: true, data: { object: { ...session, id: "cs_live_fixture", livemode: true } } };
+  const stored = [];
+  async function deliver(event, signingSecret) {
+    const body = JSON.stringify(event);
+    const request = new Request("https://example.test/api/stripe/webhook/live", { method: "POST", body,
+      headers: { "stripe-signature": stripe.webhooks.generateTestHeaderString({ payload: body, secret: signingSecret }) } });
+    return receiveStripeTestWebhook(request, { stripe, account, mode: "live", signatureSecret: liveSecret,
+      enqueue: async (record) => { stored.push(record); return true; }, schedule: () => {} });
+  }
+  assert.equal((await deliver(live, secret)).status, 400);
+  assert.equal((await deliver(snapshot, liveSecret)).status, 400);
+  assert.equal((await deliver({ ...live, account: "acct_foreign" }, liveSecret)).status, 400);
+  assert.equal(stored.length, 0);
+  assert.equal((await deliver(live, liveSecret)).status, 204);
+  assert.equal(stored[0].object, "cs_live_fixture");
 });
 
 test("les 29 événements des deux versions transmettent les références des huit familles", async () => {

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Archive, Clock3, CreditCard, Database, FileText, ShieldCheck } from "lucide-react";
-import { PRICING_PLANS } from "@/lib/pricing";
+import { COMMERCIAL_PRICING_PLANS } from "@/lib/pricing";
 import type { AccountDossierCapacityResult } from "../account-dossier-capacity";
 import { AccountDossierCapacity } from "./account-dossier-capacity";
 import { isAccountTrialRestricted, type AccountTrialState } from "@/domains/trials/trial-state";
@@ -9,7 +9,8 @@ import { AccountCheckoutForm } from "./account-checkout-form";
 import { AccountTrialSchedule } from "./account-trial-schedule";
 import type { TrialSchedulePanel } from "@/domains/subscriptions/trial-schedule";
 import type { BillingAccountResult, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
-import { AccountBillingPortal, AccountBillingRefresh } from "./account-billing-controls";
+import type { StripeMode } from "@/domains/subscriptions/stripe-mode";
+import { AccountBillingPortal, AccountBillingRefresh, AccountCancelCadence, AccountPlanCadence, AccountResumeRenewal } from "./account-billing-controls";
 import { SubscriptionWarning } from "./subscription-warning";
 
 const checkoutReturnMessages: Record<CheckoutReturnStatus, string> = {
@@ -40,7 +41,7 @@ const billingAmount = new Intl.NumberFormat("fr-FR", { style: "currency", curren
 export function AccountSubscriptionView({ dossierCapacity, trialState, checkout, billing: billingResult, lifecycleSuspensionShown }: {
   dossierCapacity: AccountDossierCapacityResult | null;
   trialState: AccountTrialState;
-  checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null; schedule?: TrialSchedulePanel | null; selectedCycle?: CheckoutCycle } | null;
+  checkout?: { offer: CheckoutOffer; returned: CheckoutReturnStatus | null; schedule?: TrialSchedulePanel | null; selectedCycle?: CheckoutCycle; mode: StripeMode } | null;
   billing?: BillingAccountResult;
   lifecycleSuspensionShown?: boolean;
 }) {
@@ -50,8 +51,9 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
   const paymentPending = offer?.status === "pending" || checkout?.returned === "pending";
   const capacityAwaitingPayment = paymentPending && dossierCapacity?.status === "error"
     && dossierCapacity.reason === "subscription_missing";
+  const targetCycle = billing?.cycle === "monthly" ? "annual" : "monthly";
   return <AccountServicePanel icon={CreditCard} title="Abonnement" description={checkout
-    ? "Souscription Essentiel en environnement Stripe de test."
+    ? checkout.mode === "test" ? "Souscription Essentiel en environnement Stripe de test." : "Gérez votre abonnement Essentiel."
     : "Les abonnements PatriGest ne sont pas encore disponibles."}>
     {!billing?.paid && !(lifecycleSuspensionShown && isAccountTrialRestricted(trialState.state)) && <AccountTrialNotice trialState={trialState} />}
     {billing?.paid && <section className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
@@ -60,7 +62,14 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
       {billing.cancelAt
         ? <p>Votre abonnement prendra fin le {billingDate.format(new Date(billing.cancelAt))}. Vos droits restent valables jusqu’à la fin de la période payée.</p>
         : billing.nextAt && <p>Prochaine échéance prévue le {billingDate.format(new Date(billing.nextAt))}.</p>}
+      {!billing.cancelAt && billing.cadenceChange?.cancelPending && <p role="status" className="mt-2 font-semibold text-orange-900">La résiliation est en attente de confirmation Stripe.</p>}
+      {!billing.cancelAt && billing.cadenceChange && !billing.cadenceChange.cancelPending && <p role="status" className="mt-2 font-semibold">
+        Changement programmé le {billingDate.format(new Date(billing.cadenceChange.effective))}. Le prochain prélèvement sera de {billingAmount.format(billing.cadenceChange.cents / 100)} {billing.cadenceChange.cycle === "annual" ? "par an" : "par mois"}.
+      </p>}
     </section>}
+    {billing?.cadenceChangesEnabled && billing.paid && billing.cycle && billing.paidUntil && !billing.cancelAt && !billing.cadenceChange &&
+      <AccountPlanCadence effective={billing.paidUntil} cycle={targetCycle}
+        payment={billingAmount.format(targetCycle === "annual" ? 30 : 3) + " le " + billingDate.format(new Date(billing.paidUntil))} />}
     {billingUnavailable && !paymentPending && <p role="alert" className="mt-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-950">Impossible de vérifier l’état de votre abonnement pour le moment.</p>}
     {!billingUnavailable && !billing?.paid && !paymentPending && !checkout?.schedule && <p className="mt-3 rounded-xl bg-blue-50 p-3 text-sm text-blue-950">{trialState.state === "subscribed"
       ? "Un abonnement actif couvre actuellement votre accès. Aucun détail de paiement ou de renouvellement non vérifié n’est affiché."
@@ -72,29 +81,22 @@ export function AccountSubscriptionView({ dossierCapacity, trialState, checkout,
     {!billing?.paid && paymentPending && <SubscriptionCheckoutReturnNotice status="pending" />}
     {!paymentPending && !billing?.paymentFailed && !billing?.paid && checkout?.returned && !(checkout.returned === "setup_pending" && checkout.schedule?.state === "scheduled")
       && <SubscriptionCheckoutReturnNotice status={checkout.returned} />}
-    {!paymentPending && !billing?.paid && checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} />}
+    {!paymentPending && !billing?.paid && checkout?.schedule !== undefined && <AccountTrialSchedule schedule={checkout.schedule} mode={checkout.mode} />}
     <AccountBillingRefresh active={!billing?.paid && (paymentPending
       || (checkout?.schedule ? ["verifying_setup", "awaiting_payment", "cancel_pending"].includes(checkout.schedule.state)
         : checkout?.returned === "setup_pending"))} />
     {offer && offer.status !== "ready" && offer.status !== "pending" && <p role="status" className="mt-3 text-sm text-slate-700">{checkoutMessages[offer.status]}</p>}
     {dossierCapacity && !capacityAwaitingPayment && <AccountDossierCapacity result={dossierCapacity} />}
-    <div className="mt-5 grid gap-3 lg:grid-cols-3">
-      {PRICING_PLANS.map((plan) => {
-        const unavailable = plan.subscriptionAvailability === "planned";
-        return <article key={plan.id} className={`rounded-xl border p-4 ${unavailable ? "border-slate-200 bg-slate-100/80 text-slate-500 grayscale" : "border-emerald-200 bg-emerald-50/40"}`}>
-          <div className="flex items-start justify-between gap-2">
-            <h3 className="font-bold">{plan.name}</h3>
-            <span className={`rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wide ${unavailable ? "bg-slate-200 text-slate-600" : "bg-emerald-100 text-emerald-700"}`}>{unavailable ? "Indisponible" : "Disponible"}</span>
-          </div>
-          <p className="mt-2 text-xl font-bold">{plan.monthlyPrice} €<span className="text-xs font-semibold text-[#64748B]">/mois</span></p>
-          <p className={`mt-1 text-sm font-semibold ${unavailable ? "text-slate-500" : "text-brand-accent"}`}>ou {plan.annualPrice} €/an</p>
-          <p className="mt-3 text-xs leading-5 text-[#64748B]">2 dossiers actifs inclus.</p>
-          {plan.id === "essential" && offer?.status === "ready" && !billingUnavailable && !billing?.paid && !paymentPending
-            && (!checkout?.schedule || ["session_open", "canceled"].includes(checkout.schedule.state))
-            && <AccountCheckoutForm offer={offer} selectedCycle={checkout?.selectedCycle} />}
-          {unavailable && <p className="mt-3 border-t border-slate-200 pt-3 text-xs font-semibold text-slate-600">Cette formule sera proposée ultérieurement.</p>}
-        </article>;
-      })}
+    <div className="mt-5 grid gap-3">
+      {COMMERCIAL_PRICING_PLANS.map(plan => <article key={plan.id} className="rounded-xl border border-emerald-200 bg-emerald-50/40 p-4">
+        <h3 className="font-bold">{plan.name}</h3>
+        <p className="mt-2 text-xl font-bold">{plan.monthlyPrice} €<span className="text-xs font-semibold text-[#64748B]">/mois</span></p>
+        <p className="mt-1 text-sm font-semibold text-brand-accent">ou {plan.annualPrice} €/an</p>
+        <p className="mt-3 text-xs leading-5 text-[#64748B]">2 dossiers actifs inclus. Renouvellement automatique.</p>
+        {offer?.status === "ready" && !billingUnavailable && !billing?.paid && !paymentPending
+          && (!checkout?.schedule || ["session_open", "canceled"].includes(checkout.schedule.state))
+          && <AccountCheckoutForm offer={offer} selectedCycle={checkout?.selectedCycle} mode={checkout?.mode ?? "test"} />}
+      </article>)}
     </div>
     <Link href="/tarifs" className="button button-secondary mt-5 w-full sm:w-auto">Voir tous les tarifs</Link>
   </AccountServicePanel>;
@@ -166,6 +168,12 @@ export function AccountCancellationView({ billing }: { billing?: BillingAccountR
   </AccountServicePanel>;
   if (billing) return <AccountServicePanel icon={Archive} title="Résiliation" description="Gérez l’arrêt du renouvellement dans le portail Stripe.">
     {billing.cancelAt && <p className="mt-3 text-sm">Résiliation programmée le {billingDate.format(new Date(billing.cancelAt))}.</p>}
+    {billing.paid && billing.cancelAt && billing.cents !== null && billing.cycle && (
+      <AccountResumeRenewal key={billing.cancelAt} cancellation={billing.cancelAt}
+        nextPayment={billingAmount.format(billing.cents / 100) + " le " + billingDate.format(new Date(billing.cancelAt))} />
+    )}
+    {billing.paid && !billing.cancelAt && billing.paidUntil && billing.cadenceChange && <AccountCancelCadence
+      effective={billing.paidUntil} date={billingDate.format(new Date(billing.paidUntil))} isPending={billing.cadenceChange.cancelPending === true} />}
     <AccountBillingPortal />
   </AccountServicePanel>;
   return <AccountServicePanel icon={Archive} title="Résiliation" description="Cet espace accueillera la gestion de la résiliation lorsqu’un abonnement réel pourra être souscrit.">

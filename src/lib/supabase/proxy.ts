@@ -54,7 +54,11 @@ export async function updateSession(request: NextRequest) {
   if (isProtectedRoute && !data?.claims) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = "/connexion";
-    loginUrl.search = isInvitationRecoveryRoute ? "?next=%2Finvitations" : "";
+    loginUrl.search = "";
+    if (isInvitationRecoveryRoute) loginUrl.searchParams.set("next", "/invitations");
+    if (pathname === "/parametres/compte" && request.nextUrl.searchParams.get("vue") === "resiliation") {
+      loginUrl.searchParams.set("next", "/parametres/compte?vue=resiliation");
+    }
     return NextResponse.redirect(loginUrl);
   }
 

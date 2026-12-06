@@ -11,11 +11,11 @@ const PRIVATE_ROUTE_PREFIXES = [
 const PUBLIC_RELEASE_HISTORY_PATH = "/historique-versions";
 
 export function isStripeWebhookPost(pathname: string, method: string) {
-  return pathname === "/api/stripe/webhook" && method === "POST";
+  return method === "POST" && (pathname === "/api/stripe/webhook" || pathname === "/api/stripe/webhook/live");
 }
 
 export function isStripeScheduledRecovery(pathname: string, method: string) {
-  return pathname === "/api/stripe/recovery" && method === "GET";
+  return method === "GET" && (pathname === "/api/stripe/recovery" || pathname === "/api/stripe/recovery/live");
 }
 
 export function isSubscriptionLifecycleCron(pathname: string, method: string) {
