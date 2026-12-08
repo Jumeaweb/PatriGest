@@ -10,6 +10,19 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.8",
+    date: "2026-12-08",
+    title: "Préparation de la commercialisation et gestion avancée des abonnements",
+    summary: "Cette version prépare les futurs abonnements PatriGest et améliore la gestion de la formule Essentiel. Les nouveaux parcours ont été vérifiés en environnement Stripe Test. La commercialisation et les paiements réels restent désactivés.",
+    changes: [
+      "Préparation de Stripe Live pour les futurs abonnements Essentiel, avec des contrôles sur les tarifs, le portail client et la réception des événements Stripe.",
+      "Passage du paiement mensuel au paiement annuel, ou inversement, à la fin de la période déjà payée, sans facturation immédiate ni prorata.",
+      "Possibilité d’annuler une résiliation programmée avant qu’elle ne prenne effet et de reprendre le renouvellement au tarif en cours.",
+      "Rétablissement des droits associés à la formule Essentiel après un réabonnement avant la fin du délai de conservation et la vérification d’un nouveau paiement admissible.",
+      "Séparation des traitements Stripe Test et Live, avec des réglages d’activation propres à chaque environnement.",
+    ],
+  },
+  {
     version: "0.9.7",
     date: "2026-12-05",
     title: "Qualification des abonnements et supervision technique",
