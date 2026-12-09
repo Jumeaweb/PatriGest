@@ -1,6 +1,42 @@
-﻿# Roadmap â€“ PatriGest
+﻿# PatriGest — Feuille de route
 
-Version : 1.0
+## Feuille de route de référence — 9 décembre 2026
+
+Point de départ. PatriGest v0.9.8 est publiée. L’ouverture commerciale reste fermée. Voir [état du projet](ETAT-DU-PROJET.md), [historique](HISTORIQUE-DEVELOPPEMENT.md), [registre des décisions](REGISTRE-DECISIONS.md) et [référentiel commercial v1.0](PAT-COMMERCIALISATION-V1.md).
+
+Les statuts distinguent le travail livré, le traitement techniquement prêt mais inactif et les points encore à confirmer. Les références locales exclues de Git sont signalées dans l’état du projet.
+
+### Acquis et sujets à sécuriser avant v1.0.0
+
+| Chantier | Objectif | Statut | Priorité et dépendances | Livraison ou travail restant |
+| --- | --- | --- | --- | --- |
+| PAT-CRG-01 et PAT-CRG-DETTES-01–05 | Restituer les exercices historiques, y compris les périodes non civiles et le patrimoine à la date du CRG | Terminé | Acquis métier | Sélecteur et corrections livrés en novembre 2026, repris dans la base v0.9.8. Préserver les CRG définitifs. [Historique](HISTORIQUE-DEVELOPPEMENT.md) |
+| PAT-RELEVES-01C–F, PAT-DOC-TRANSPORT-01 et PAT-DOC-RETRAIT-01 | Versionner, transférer et retirer les PDF en sécurité | Terminé | Acquis de sécurité | Versionnement livré avant v0.9.3 et lot de transport/retrait intégré à v0.9.4. [Historique](HISTORIQUE-DEVELOPPEMENT.md) |
+| PAT-STRIPE-02 à 08 et PAT-ADMIN-SUPERVISION-01 | Essais, paiements et incidents Test, notifications et supervision | Terminé | Acquis pour la recette privée Live | v0.9.4 à v0.9.7. Les qualifications Test et les preuves locales sont réutilisables. [Versions publiées](../src/lib/releases.ts) |
+| PAT-STRIPE-09A | Préparer Stripe Live et la gestion avancée des abonnements | Terminé | Prérequis de la recette privée | v0.9.8. Clôturé en configuration inactive. [Qualification 09A](PAT-STRIPE-09A.md) |
+| Activation commerciale, notifications globales, application J30/J60 et effacement périodique | Appliquer les règles après autorisation | Préparé mais désactivé | Décision distincte, selon le traitement et les prérequis juridiques | Garder les verrous fermés. Valider séparément chaque activation et la procédure de reprise. |
+| PAT-STRIPE-09B | Finaliser le cadre juridique et commercial | En cours | Prochaine étape immédiate | Inventaire 09B-A réalisé. Exploiter le référentiel juridique local, rédiger et faire vérifier les textes, préparer preuves et support durable, rétractation, renouvellements, remboursements et procédures RGPD. Désigner le médiateur avant ouverture. [État du projet](ETAT-DU-PROJET.md) |
+| PAT-UX-02 | Navigation, ergonomie, accessibilité, présentation, SEO et aide | À réaliser | Avant lancement, après cadrage 09B | Harmoniser les messages et créer les quatre pages par mesure de protection et les premiers guides. Le site et les acquis UX/SEO servent de base. [Plan UX historique](plan-directeur-ux-v0.9.0.md) |
+| PAT-SERVICES-01 | Assistance, export et fermeture volontaire | À réaliser | Avant lancement, après cadrage juridique | Formulaire public et tickets privés accessibles en essai/suspension. Préparer données CSV et ZIP individuel/global avant la fermeture volontaire, avec séparation des archives comptables. [Décisions 9, 13 et 14](PAT-COMMERCIALISATION-V1.md) |
+| PAT-INFRA-01 | Sauvegardes, restauration, surveillance et maintenance | À réaliser | Avant lancement, en s’appuyant sur la supervision existante | Sauvegardes quotidiennes base et Storage, rétention cible 30 jours, restauration vérifiée, alertes de seuil avec déduplication et maintenance administrable. [Décisions 10–12 et 15](PAT-COMMERCIALISATION-V1.md) |
+| PAT-SEC-SUPPRESSION-01 | Examiner une défense SQL complémentaire contre les suppressions accidentelles | À vérifier | Arbitrage de sécurité avant lancement, à coordonner avec Services et Infrastructure | Qualifier les protections déjà livrées, les cascades, la concurrence et les preuves requises avant de décider d’un complément. |
+| PAT-LANCEMENT-01 | Nettoyage ciblé, recette privée Live et ouverture | À réaliser | Après 09B, UX, Services, Infra et contrôles de sécurité | Inventorier et faire autoriser le nettoyage. Protéger les données réelles. Qualifier la recette privée payante avec le compte personnel autorisé. Obtenir une autorisation distincte pour ouvrir au public. [Décisions 1–3 et 18](PAT-COMMERCIALISATION-V1.md) |
+| v1.0.0 | Publication officielle | À réaliser | Dernière étape, après validation explicite de l’ouverture | Publication, historique et tag selon les conventions. Aucune date annoncée. |
+
+### Après v1.0.0 ou sans engagement de livraison
+
+| Sujet | Objectif | Statut | Priorité, dépendances et suite |
+| --- | --- | --- | --- |
+| Confort et Premium | Élargir les offres | Reporté | Revoir la demande et les règles de capacité et de tarification après les premiers clients. Fondations techniques conservées. |
+| OCR, import documentaire et bancaire assisté, suggestions de classement | Réduire la saisie | À vérifier | Pistes historiques. Distinguer classification existante et assistance future. Qualifier confidentialité, validation utilisateur et coûts avant tout choix. |
+| Centre d’aide, assistance et infrastructure | Étendre les services au-delà du socle de lancement | Reporté | Prioriser selon les usages et les preuves d’exploitation. Toute dépense supplémentaire requiert un accord. |
+| Budget et anciens sujets exploratoires | Établir le périmètre réel des modules envisagés | À vérifier | Le budget apparaît dans le périmètre indicatif des exports. Aucun module autonome n’a été identifié. Signature, synchronisation bancaire, statistiques avancées et application native restent des pistes historiques sans priorité ni version assignée. |
+
+## Plan initial conservé pour l’historique
+
+Les sections ci-dessous décrivent la conception d’origine. Les prévisions anciennes sont à rapprocher du statut courant ci-dessus. Le dépôt de justificatifs, le partage et le rapprochement ont notamment été livrés depuis.
+
+Version du plan initial : 1.0
 
 ---
 
