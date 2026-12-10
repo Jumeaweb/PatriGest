@@ -687,6 +687,10 @@ export type Database = {
       assert_account_deletion_document_barrier: { Args: { p_authorization_id: string }; Returns: Json };
       list_account_storage_neutralization_operations: { Args: { p_account_user_id: string }; Returns: Array<{ operation_id: string; client_request_id: string; state: string; phase: string; created_at: string }> };
       get_administrative_account_deletion_diagnostic: { Args: { p_target_user_id: string }; Returns: Json };
+      list_administrative_user_paid_history_dependencies: {
+        Args: { p_user_ids: string[] };
+        Returns: { user_id: string }[];
+      };
       get_administrative_account_deletion_attempt: { Args: { p_target_user_id: string; p_attempt_id: string }; Returns: Json };
       issue_administrative_account_deletion_authorization: { Args: { p_target_user_id: string; p_attempt_id: string; p_reason: string; p_document_plan: Json }; Returns: Json };
       cancel_administrative_account_deletion_authorization: { Args: { p_authorization_id: string; p_expected_revision: number }; Returns: Json };

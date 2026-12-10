@@ -18,6 +18,8 @@ Mise à jour du 9 décembre 2026. La chronologie combine les dates de l’[histo
 
 ## Limites des sources
 
+Le 10 décembre 2026, le responsable confirme le passage au mode privé sur `9cca57c` et une recette à 17/17. PAT-PERSO-02B retire le compte Stripe immédiat en conservant sa période payée et qualifie localement une correction du précontrôle administratif. Le nettoyage D2 reste ouvert. [Suivi](PAT-PERSO-02.md)
+
 Le 9 décembre 2026, le responsable a abandonné l’ouverture commerciale et confirmé la clôture du compte Stripe. Le 10 décembre, PAT-PERSO-01 a engagé le passage à l’accès privé et gratuit. L’historique des versions, les données métier et les archives techniques des lots précédents sont conservés. Version maintenue à v0.9.8 durant la qualification du candidat.
 
 - Le dépôt commence le 7 août 2026. Les étapes antérieures éventuelles ne sont pas datées ici.

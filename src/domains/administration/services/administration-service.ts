@@ -225,9 +225,12 @@ export async function getPlatformUsers(requestedPage = 1) {
   const ids = users.map((user) => user.id);
   const emails = users.flatMap((user) => user.email ? [user.email.trim().toLowerCase()] : []);
   const now = new Date().toISOString();
-  const [effectiveSharesResult, ...results] = await Promise.all([
+  const [effectiveSharesResult, billingDependenciesResult, ...results] = await Promise.all([
     ids.length
       ? Promise.resolve(supabase.rpc("list_administrative_collaborator_access_counts", { p_user_ids: ids })).catch(() => ({ data: null, error: true }))
+      : Promise.resolve({ data: [], error: null }),
+    ids.length
+      ? supabase.rpc("list_administrative_user_paid_history_dependencies", { p_user_ids: ids })
       : Promise.resolve({ data: [], error: null }),
     ids.length ? admin.from("profiles").select("id,first_name,last_name").in("id", ids) : Promise.resolve({ data: [] }),
     ids.length ? admin.from("protected_persons").select("id,owner_id,status").in("owner_id", ids) : Promise.resolve({ data: [] }),
@@ -263,6 +266,7 @@ export async function getPlatformUsers(requestedPage = 1) {
   const effectiveSharesByUserId = new Map(
     (effectiveSharesResult.error ? [] : effectiveSharesResult.data ?? []).map((counts) => [counts.user_id, counts]),
   );
+  const usersWithPaidHistory = new Set((billingDependenciesResult.data ?? []).map((row) => row.user_id));
 
   const profileById = new Map((profiles ?? []).map((profile) => [profile.id, profile]));
   const counts = new Map<string, number>();
@@ -308,6 +312,8 @@ export async function getPlatformUsers(requestedPage = 1) {
     if (sharedAccessCount > 0) reasons.add("Accès à un dossier partagé");
     if (activeInvitationUserIds.has(user.id) || (user.email && activeInvitationEmails.has(user.email.trim().toLowerCase()))) reasons.add("Invitation de partage active");
     if (businessUserIds.has(user.id)) reasons.add("Données métier associées");
+    if (billingDependenciesResult.error) reasons.add("Vérification de l’historique de facturation indisponible");
+    if (usersWithPaidHistory.has(user.id)) reasons.add(PAID_HISTORY_DELETION_BLOCK);
     return {
       id: user.id,
       email: user.email ?? "",
@@ -401,6 +407,8 @@ export async function getPlatformUsers(requestedPage = 1) {
   };
 }
 
+const PAID_HISTORY_DELETION_BLOCK = "Une période payée de l’historique de facturation dépend encore de l’attribution de ce compte.";
+
 export async function deletePlatformUser(userId: string, input: { attemptId: string; reason: string }) {
   const { supabase, userId: currentUserId } = await requirePlatformAdministrator();
   if (userId === currentUserId) throw new Error("Vous ne pouvez pas supprimer votre propre compte administrateur.");
@@ -444,6 +452,11 @@ export async function deletePlatformUser(userId: string, input: { attemptId: str
   if (blockingRelations.slice(1).some((result) => result.data?.length)) {
     throw new Error("Cet utilisateur ne peut pas être supprimé tant qu’il possède un dossier ou dispose encore d’un accès ou de données métier associées.");
   }
+  const billingDependencies = await supabase.rpc("list_administrative_user_paid_history_dependencies", { p_user_ids: [userId] });
+  if (billingDependencies.error || !billingDependencies.data) {
+    throw new Error("Impossible de vérifier l’historique de facturation de cet utilisateur.");
+  }
+  if (billingDependencies.data.length > 0) throw new Error(PAID_HISTORY_DELETION_BLOCK);
   if (isAdminAccountDeletionDurableNeutralizationEnabled()) {
     return deletePlatformUserWithDurableNeutralization(
       supabase,
@@ -457,7 +470,11 @@ export async function deletePlatformUser(userId: string, input: { attemptId: str
     );
   }
   const { error } = await admin.auth.admin.deleteUser(userId);
-  if (error) throw new Error("Impossible de supprimer cet utilisateur.");
+  if (error) {
+    const latestDependencies = await supabase.rpc("list_administrative_user_paid_history_dependencies", { p_user_ids: [userId] });
+    if (!latestDependencies.error && latestDependencies.data?.length) throw new Error(PAID_HISTORY_DELETION_BLOCK);
+    throw new Error("Impossible de supprimer cet utilisateur.");
+  }
   return { accountDeleted: true as const, alreadyAbsent: false as const };
 }
 

@@ -4,7 +4,7 @@
 
 Le 9 décembre, le responsable a abandonné la commercialisation et engagé la cessation de l’activité de Jumeaweb. PatriGest reste en v0.9.8 et passe à un usage personnel, privé et gratuit, avec le compte réel, les collaborateurs invités et les utilisateurs autonomes explicitement autorisés. Le responsable confirme la clôture du compte Stripe, les indicateurs Stripe Test et Live fermés, le redéploiement et la consultation des dossiers. Il confirme l’arrêt, sans suppression, des tâches Supabase de reprise Stripe Test et de cycle de vie.
 
-PAT-PERSO-01 prépare l’accès privé, la gestion administrative des invitations et suspensions et la neutralisation des effets commerciaux. La migration et le candidat sont locaux. La recette après publication reste à effectuer. PAT-PERSO-02 traitera séparément les données fictives et les intégrations inutilisées. Les mentions d’édition, le contact et la confidentialité restent à adapter à la situation administrative. Voir [la feuille de route](02-roadmap.md).
+Le responsable confirme la publication de PAT-PERSO-01 sur `9cca57c` et la recette privée à 17/17. Le registre distant contient 142 migrations. PAT-PERSO-02B a retiré le compte de recette Stripe immédiat tout en conservant son historique de paiement. Le correctif administratif reste à publier. Le dossier D2 et ses trois comptes sont maintenus en attente d’une procédure compatible avec la conservation des journaux. Les intégrations inutilisées relèvent de 02C. Les mentions d’édition, le contact et la confidentialité restent à adapter à la situation administrative. [Suivi PAT-PERSO-02](PAT-PERSO-02.md) · [Feuille de route](02-roadmap.md)
 
 ## Situation commerciale archivée — 9 décembre 2026
 
