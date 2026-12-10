@@ -7,11 +7,12 @@ Depuis la décision du 9 décembre, PatriGest vise un usage personnel, privé et
 | Ordre | Chantier | État et dépendances |
 | --- | --- | --- |
 | 1 | PAT-PERSO-01 · Accès privé | Publié sur `9cca57c`. Recette privée validée à 17/17 par le responsable. |
-| 2 | PAT-PERSO-02 · Nettoyage ciblé | Dossier D2 et comptes de recette effacés. Les traces et historiques Stripe Test sont préservés. Le retrait applicatif de Stripe est préparé. La publication, la recette distante et le retrait des configurations restent à valider avant PAT-RELEASE-099. [Procédure](PAT-PERSO-02C.md) |
-| 3 | PAT-UX-02 · Ergonomie et navigation | À réaliser sur le parcours privé, en conservant les acquis utiles. |
-| 4 | PAT-EXPORT-01 · Exports CSV et ZIP | À réaliser selon les droits des dossiers, sans dépendance à une offre. |
-| 5 | PAT-INFRA-01 · Sauvegardes et suivi des ressources | À réaliser, notamment la restauration et la surveillance du stockage et des quotas techniques. |
-| 6 | Améliorations métier | À reprendre selon les besoins d’usage, sans calendrier annoncé. |
+| 2 | PAT-PERSO-02 · Nettoyage et retrait de Stripe | Clôturé sur `8782f71`. Dossier D2 et comptes de recette effacés, 24 éléments de configuration commerciale retirés. Les traces et historiques Stripe Test sont préservés. [Bilan](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026) |
+| 3 | PAT-RELEASE-099 · Version du passage à l’usage privé | Prochain jalon, à engager après validation explicite du responsable. PatriGest reste en v0.9.8. |
+| 4 | PAT-UX-02 · Ergonomie et navigation | À réaliser sur le parcours privé, en conservant les acquis utiles. |
+| 5 | PAT-EXPORT-01 · Exports CSV et ZIP | À réaliser selon les droits des dossiers, sans dépendance à une offre. |
+| 6 | PAT-INFRA-01 · Sauvegardes et suivi des ressources | À réaliser, notamment la restauration et la surveillance du stockage et des quotas techniques. |
+| 7 | Améliorations métier | À reprendre selon les besoins d’usage, sans calendrier annoncé. |
 
 ### Feuille de route commerciale archivée — 9 décembre 2026
 

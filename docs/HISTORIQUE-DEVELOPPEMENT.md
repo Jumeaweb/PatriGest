@@ -24,7 +24,7 @@ Le correctif administratif est ensuite publié sur `53005a3` avec une recette de
 
 Le 10 décembre 2026, après publication de `ba83b69`, PAT-PERSO-02B3 a effacé le dossier D2, ses cinq PDF et ses trois comptes. Les 24 événements d’audit minimisés, les historiques Stripe Test et les données du dossier réel ont été préservés. [Bilan D2](PAT-PERSO-02.md#clôture-pat-perso-02b3)
 
-PAT-PERSO-02C retire du candidat applicatif les intégrations Stripe, les traitements commerciaux résiduels et leur SDK. Les données historiques et les protections du mode privé restent en place. La publication ne modifie pas la version 0.9.8. [Procédure de publication](PAT-PERSO-02C.md)
+PAT-PERSO-02C a retiré les intégrations Stripe, les traitements commerciaux résiduels et leur SDK. Publication sur `8782f71`, Vercel Production Ready. Le responsable a validé le retrait des 20 variables Vercel, des deux jobs Cron et des deux secrets Vault, puis la recette finale à 14/14. Les historiques et protections du mode privé ont été vérifiés. PAT-PERSO est clôturé en v0.9.8. Le jalon PAT-RELEASE-099 attend le feu vert du responsable. [Bilan](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026)
 
 Le 9 décembre 2026, le responsable a abandonné l’ouverture commerciale et confirmé la clôture du compte Stripe. Le 10 décembre, PAT-PERSO-01 a engagé le passage à l’accès privé et gratuit. L’historique des versions, les données métier et les archives techniques des lots précédents sont conservés. Version maintenue à v0.9.8 durant la qualification du candidat.
 

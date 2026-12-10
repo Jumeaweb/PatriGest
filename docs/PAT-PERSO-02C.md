@@ -1,5 +1,24 @@
 # PAT-PERSO-02C — Retrait des intégrations commerciales
 
+## Clôture technique — 10 décembre 2026
+
+PAT-PERSO-02C et la transition PAT-PERSO sont clôturés. Le commit `8782f71` concorde entre le dépôt local, GitHub main et Vercel Production Ready. PatriGest reste en v0.9.8. Aucune migration n’a accompagné cette publication.
+
+Les 228 tests ciblés avaient réussi avec TypeScript, ESLint, Webpack et `git diff --check`. Le responsable a validé la première recette à 12/12, la recette après redéploiement sans variables Stripe à 6/6, les contrôles Cron à 4/4, les contrôles Vault à 5/5 et la recette fonctionnelle finale à 14/14. Les tests acquis n’ont pas été relancés pendant la clôture.
+
+### Contrôles finaux en lecture seule
+
+| Contrôle | Résultat |
+| --- | --- |
+| Configurations commerciales | Absence confirmée des 20 noms Vercel Production listés ci-dessous, des deux jobs Supabase Cron et des deux secrets Vault. Seuls les noms et cibles ont été vérifiés. |
+| Dossier réel | Les sept empreintes correspondent à la référence 02B3. Un dossier, 12 comptes financiers, 646 opérations, 113 relevés, 113 rapprochements, trois CRG et les métadonnées de 269 objets Storage. |
+| Comptes et migrations | Les deux comptes protégés et le rôle administrateur sont présents. Les 144 versions de migration locales et distantes concordent. |
+| Archives Stripe Test | Les six clients détachés identifiés auparavant sont présents, avec huit tentatives Checkout, trois abonnements historiques, trois factures, trois périodes acceptées et 42 événements. |
+| Audit D2 | Les 24 événements sont présents avec une empreinte conforme au registre. Les trois fiches de retrait bancaire conservées sont présentes. |
+| Verrous et protections | Les indicateurs commerciaux, J30/J60 et la purge globale restent désactivés. Les trois contraintes de mode privé sont validées. RLS est active sur les tables contrôlées et Storage conserve ses politiques et triggers de protection, dont la protection native de suppression. Les droits des RPC d’effacement ciblé restent séparés entre décision administrative et exécution Storage. |
+
+Les historiques, tables et migrations de l’ancien dispositif restent conservés à titre historique. Le prochain jalon est PAT-RELEASE-099, après validation explicite du responsable.
+
 ## Périmètre
 
 Le lot retire du code les six routes Stripe, les exceptions correspondantes dans le proxy, Checkout, le portail, la facturation, les essais, les abonnements, les changements d’échéance, les relances, les notifications commerciales et les interfaces administratives associées. Les scripts Node et tests de validation propres à ces intégrations sont retirés. Les anciennes URL de navigation `/tarifs`, `/resilier-mon-abonnement` et `/administration/incidents-paiement` restent de simples redirections vers les écrans privés ou publics appropriés. Mes données reste accessible.
@@ -8,9 +27,9 @@ Les écrans de dossiers et la génération des PDF restent soumis aux droits pri
 
 Le SDK npm `stripe` est retiré du manifeste et du lockfile. Les migrations historiques, tables, historiques, RPC SQL encore nécessaires aux droits et à la traçabilité, RLS et Storage sont conservés. Les assertions SQL historiques qui concernent ces garanties restent disponibles. La migration du mode privé rend déjà inactifs les indicateurs commerciaux, les échéances automatiques et la purge globale. L’ancien exécuteur commercial est retiré du code après constat qu’aucun travail commercial ne restait dans `billing_purge_jobs`. La procédure d’effacement ciblé d’un dossier et son script de maintenance sont indépendants. **Aucune migration nouvelle.**
 
-## Configuration de production à retirer après validation distincte
+## Inventaire historique des configurations retirées
 
-PatriGest sur Vercel contient exactement les 20 noms suivants dans l’environnement **Production**. Les métadonnées ont été filtrées sur les noms et cibles.
+Les 20 noms suivants avaient été recensés dans Vercel **Production** avant leur retrait.
 
 | Groupe | Noms confirmés |
 | --- | --- |
@@ -20,9 +39,9 @@ PatriGest sur Vercel contient exactement les 20 noms suivants dans l’environne
 
 `STRIPE_TEST_CADENCE_ENABLED`, `LIFECYCLE_ERASURE_EXECUTOR_ENABLED` et `LIFECYCLE_ERASURE_CONFIRMATION_KEY` figuraient dans la configuration d’exemple, mais ne figurent pas dans les variables Vercel relevées. Les consommateurs de `CRON_SECRET` étaient la reprise Test et les anciens points d’entrée de cycle de vie ou d’effacement commercial. Ceux de `LIFECYCLE_ERASURE_EXECUTOR_ENABLED` et de la clé de confirmation concernaient l’exécuteur commercial. Le dispositif ciblé 02B2 utilise exclusivement ses propres RPC et la clé serveur Supabase.
 
-Sur Supabase `patrigest-dev`, les jobs `patrigest-stripe-test-recovery` et `patrigest-subscription-lifecycle` sont inactifs. Tous deux référencent `patrigest_stripe_recovery_secret`. Aucun job ne référence `patrigest_stripe_live_cron_secret` et aucune fonction SQL ne référence directement ces deux noms. Leurs valeurs n’ont pas été exportées.
+Sur Supabase `patrigest-dev`, les deux jobs étaient inactifs avant leur retrait. `patrigest-stripe-test-recovery` et `patrigest-subscription-lifecycle` référençaient tous deux `patrigest_stripe_recovery_secret`. Aucun job ne référençait `patrigest_stripe_live_cron_secret` et aucune fonction SQL ne référençait directement ces deux noms.
 
-### Ordre de publication et de retrait
+### Procédure suivie, conservée pour l’historique
 
 1. Vérifier la référence `5467e26`, indexer le manifeste du lot ci-dessous et publier le code. Attendre Vercel Ready. Le registre Supabase attendu reste à **144 migrations**.
 2. Effectuer la recette ciblée ci-dessous. Ensuite, après autorisation distincte, retirer uniquement les 20 entrées Production dans Vercel > Settings > Environment Variables du projet PatriGest. Redéployer ce même commit et refaire le contrôle de connexion et de routes retirées. Ne pas utiliser `env pull`. [Gestion Vercel des variables](https://vercel.com/docs/cli/env)
@@ -48,7 +67,7 @@ Sur Supabase `patrigest-dev`, les jobs `patrigest-stripe-test-recovery` et `patr
 
 L’ancien référentiel commercial et le rapport PAT-STRIPE-09A restent des archives historiques. Le chantier préserve la modification locale de PAT-STRIPE-09A.
 
-## Manifeste exact et commande PowerShell
+## Manifeste historique du lot publié
 
 Le lot comprend 110 fichiers. Les suppressions sont indexées uniquement pour les chemins littéraux du manifeste.
 

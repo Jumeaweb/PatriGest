@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | DEC-PERSO-01 | Abandon définitif de la commercialisation, cessation d’activité de Jumeaweb engagée et clôture de Stripe. | Remplace DEC-VENTE-01 et la perspective d’ouverture v1.0. Les offres, tarifs, essais et parcours de paiement constituent désormais un historique. |
 | DEC-PERSO-02 | Usage gratuit, sur invitation pour les collaborateurs et sur autorisation administrative pour les autonomes. | Aucun droit commercial, quota commercial ou échéance d’essai. Conserver les rôles, l’isolation, les dossiers archivés et la suspension administrative motivée. |
-| DEC-PERSO-03 | Conserver les archives et configurations historiques durant la transition. | Réserver à PAT-PERSO-02 le nettoyage inventorié et autorisé. Adapter séparément les informations juridiques à l’usage privé et à la cessation. |
+| DEC-PERSO-03 | Conserver les archives et configurations historiques durant la transition. | Transition clôturée le 10 décembre 2026 après le retrait autorisé des 24 éléments de configuration commerciale. Les historiques, tables et migrations sont conservés à titre historique, avec traitements commerciaux et purge globale désactivés. L’adaptation juridique reste un chantier distinct. [Bilan](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026) |
 
 ## Décisions antérieures et références historiques
 
