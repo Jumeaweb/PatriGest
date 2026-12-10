@@ -1,5 +1,7 @@
 # PAT-PERSO-02B2 — Effacement ciblé et traçabilité
 
+Exécution D2 clôturée le 10 décembre 2026 dans [PAT-PERSO-02B3](PAT-PERSO-02.md#clôture-pat-perso-02b3). Les commandes ci-dessous documentent la procédure appliquée.
+
 ## Contrat et périmètre
 
 L’effacement vise un seul UUID de dossier. Un administrateur authentifié enregistre un motif factuel, sans données personnelles, et reçoit un identifiant d’autorisation ainsi que l’empreinte de l’inventaire. Cet administrateur doit confirmer la même empreinte dans les 30 minutes. Une modification des lignes, des références ou des objets oblige à recommencer l’inventaire. Le collecteur de dépendances éprouvé est réutilisé avec une racine exacte au dossier. Le rôle serveur peut retirer les objets d’un dossier déjà scellé. Il ne peut ni autoriser ni sceller l’effacement. Aucun appel n’est déclenché par la purge globale.

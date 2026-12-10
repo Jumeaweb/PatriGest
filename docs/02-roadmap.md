@@ -7,7 +7,7 @@ Depuis la décision du 9 décembre, PatriGest vise un usage personnel, privé et
 | Ordre | Chantier | État et dépendances |
 | --- | --- | --- |
 | 1 | PAT-PERSO-01 · Accès privé | Publié sur `9cca57c`. Recette privée validée à 17/17 par le responsable. |
-| 2 | PAT-PERSO-02 · Nettoyage ciblé | Inventaire terminé. Compte Stripe immédiat supprimé et historique conservé. Correctif administratif publié et recette 7/7 confirmée. L’effacement D2 reste soumis à publication puis à une autorisation d’exécution distincte. Les intégrations restent à traiter dans 02C. [Procédure D2](PAT-PERSO-02B2.md) |
+| 2 | PAT-PERSO-02 · Nettoyage ciblé | Comptes de recette et dossier D2 effacés. Les traces d’audit utiles et les historiques Stripe Test sont préservés. PAT-PERSO-02B3 est clôturé. PAT-PERSO-02C attend une validation distincte. [Bilan D2](PAT-PERSO-02.md#clôture-pat-perso-02b3) |
 | 3 | PAT-UX-02 · Ergonomie et navigation | À réaliser sur le parcours privé, en conservant les acquis utiles. |
 | 4 | PAT-EXPORT-01 · Exports CSV et ZIP | À réaliser selon les droits des dossiers, sans dépendance à une offre. |
 | 5 | PAT-INFRA-01 · Sauvegardes et suivi des ressources | À réaliser, notamment la restauration et la surveillance du stockage et des quotas techniques. |
