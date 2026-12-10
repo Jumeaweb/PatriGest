@@ -8,7 +8,7 @@ Depuis la décision du 9 décembre, PatriGest vise un usage personnel, privé et
 | --- | --- | --- |
 | 1 | PAT-PERSO-01 · Accès privé | Publié sur `9cca57c`. Recette privée validée à 17/17 par le responsable. |
 | 2 | PAT-PERSO-02 · Nettoyage et retrait de Stripe | Clôturé sur `8782f71`. Dossier D2 et comptes de recette effacés, 24 éléments de configuration commerciale retirés. Les traces et historiques Stripe Test sont préservés. [Bilan](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026) |
-| 3 | PAT-RELEASE-099 · Version du passage à l’usage privé | Prochain jalon, à engager après validation explicite du responsable. PatriGest reste en v0.9.8. |
+| 3 | PAT-RELEASE-099 · Version du passage à l’usage privé | Candidat v0.9.9 préparé pour le 10 décembre 2026. La publication et le tag annoté relèvent du responsable du projet. |
 | 4 | PAT-UX-02 · Ergonomie et navigation | À réaliser sur le parcours privé, en conservant les acquis utiles. |
 | 5 | PAT-EXPORT-01 · Exports CSV et ZIP | À réaliser selon les droits des dossiers, sans dépendance à une offre. |
 | 6 | PAT-INFRA-01 · Sauvegardes et suivi des ressources | À réaliser, notamment la restauration et la surveillance du stockage et des quotas techniques. |

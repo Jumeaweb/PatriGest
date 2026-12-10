@@ -2,9 +2,11 @@
 
 ## Orientation courante — 10 décembre 2026
 
-Le 9 décembre, le responsable a abandonné la commercialisation et engagé la cessation de l’activité de Jumeaweb. PatriGest reste en v0.9.8 et passe à un usage personnel, privé et gratuit, avec le compte réel, les collaborateurs invités et les utilisateurs autonomes explicitement autorisés. Le responsable confirme la clôture du compte Stripe, les indicateurs Stripe Test et Live fermés, le redéploiement et la consultation des dossiers. Il confirme l’arrêt, sans suppression, des tâches Supabase de reprise Stripe Test et de cycle de vie.
+Le 9 décembre, le responsable a abandonné la commercialisation et engagé la cessation de l’activité de Jumeaweb. PatriGest est destiné à un usage personnel, privé et gratuit, avec le compte réel, les collaborateurs invités et les utilisateurs autonomes explicitement autorisés.
 
-Le responsable confirme la publication du mode privé sur `9cca57c` et la recette à 17/17. Le correctif administratif `53005a3` a été validé à 7/7. PAT-PERSO-02B3 a effacé le dossier D2, ses cinq objets et ses trois comptes en conservant 24 événements minimisés. La recette D2 est validée à 6/6. PAT-PERSO-02C et la transition PAT-PERSO sont clôturés. Vercel Production est Ready sur `8782f71`. Les 24 éléments de configuration commerciale ont été retirés. Les 144 migrations concordent et les sept empreintes du dossier réel sont identiques. Version actuelle v0.9.8, prochain jalon PAT-RELEASE-099 après validation explicite. Les mentions d’édition, le contact et la confidentialité restent à adapter. [Bilan du retrait Stripe](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026) · [Feuille de route](02-roadmap.md)
+Le responsable confirme la publication du mode privé sur `9cca57c` et la recette à 17/17. Le correctif administratif `53005a3` a été validé à 7/7. PAT-PERSO-02B3 a effacé le dossier D2, ses cinq objets et ses trois comptes en conservant 24 événements minimisés. La recette D2 est validée à 6/6. PAT-PERSO-02C et la transition PAT-PERSO sont clôturés. Les 24 éléments de configuration commerciale ont été retirés. Les 144 migrations concordent et les sept empreintes du dossier réel sont identiques. [Bilan du retrait Stripe](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026)
+
+PAT-RELEASE-099 prépare la v0.9.9, « Réorientation vers un usage personnel et privé », datée du 10 décembre 2026. La référence publiée reste la v0.9.8 sur `f8526f9`. La recette après déploiement précédera la création du tag. Les mentions d’édition, le contact et la confidentialité restent à adapter. Les prochains travaux concernent l’ergonomie, les exports CSV et ZIP, puis les sauvegardes et la restauration. [Feuille de route](02-roadmap.md)
 
 ## Situation commerciale archivée — 9 décembre 2026
 

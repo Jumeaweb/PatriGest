@@ -10,6 +10,21 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "0.9.9",
+    date: "2026-12-10",
+    title: "Réorientation vers un usage personnel et privé",
+    summary: "PatriGest est désormais réservé à un usage personnel et privé. L’application est gratuite et ne propose plus d’offre commerciale.",
+    changes: [
+      "L’inscription publique est fermée. Les comptes autonomes sont créés sur invitation de l’administration.",
+      "Les collaborateurs continuent d’accéder aux dossiers qui leur sont partagés selon leurs droits.",
+      "Les abonnements, les paiements, les périodes d’essai et les quotas commerciaux sont retirés.",
+      "Les contrôles administratifs sont renforcés avant la suppression d’un compte.",
+      "Un dossier peut être effacé sur autorisation explicite, avec des contrôles de sécurité et une trace de l’intervention.",
+      "L’intégration Stripe et ses réglages commerciaux ont été retirés.",
+      "Les données patrimoniales, les documents et les historiques des dossiers conservés sont préservés.",
+    ],
+  },
+  {
     version: "0.9.8",
     date: "2026-12-08",
     title: "Préparation de la commercialisation et gestion avancée des abonnements",
