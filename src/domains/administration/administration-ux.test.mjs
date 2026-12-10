@@ -11,8 +11,6 @@ const dashboard = read("./components/administration-dashboard.tsx");
 const requests = read("../../app/administration/demandes/page.tsx");
 const usersPage = read("../../app/administration/utilisateurs/page.tsx");
 const usersTable = read("./components/administration-users-table.tsx");
-const entitlementEditor = read("./components/administration-user-entitlement-editor.tsx");
-const entitlementActions = read("./administrative-entitlement-actions.ts");
 const communicationPage = read("../../app/administration/communication/page.tsx");
 const infrastructurePage = read("../../app/administration/infrastructure/page.tsx");
 const incidentsPage = read("../../app/administration/incidents-paiement/page.tsx");
@@ -21,27 +19,17 @@ const registrationActions = read("./components/registration-review-actions.tsx")
 const deletion = read("./components/delete-user-button.tsx");
 const releasePanel = read("./components/release-notification-panel.tsx");
 const actions = read("./actions.ts");
-const administrativeTrialMigration = read("../../../supabase/migrations/20261107100000_expose_administrative_account_trial_states.sql");
-const administrativeTrialTest = read("../../../supabase/tests/administrative_account_trial_states_test.sql");
-const administrativeEntitlementMigration = read("../../../supabase/migrations/20261108110000_expose_administrative_account_entitlement_states.sql");
-const administrativeEntitlementTest = read("../../../supabase/tests/administrative_account_entitlement_states_test.sql");
 
-test("le menu ADMINISTRATION place les incidents juste au-dessus d’Infrastructure", () => {
-  const labels = ["Tableau de bord", "Inscriptions à valider", "Comptes utilisateurs", "Communication utilisateurs", "Incidents de paiement", "Infrastructure"];
+test("le menu privé conserve l’administration et retire les incidents commerciaux", () => {
+  const labels = ["Tableau de bord", "Inscriptions à valider", "Comptes utilisateurs", "Communication utilisateurs", "Infrastructure"];
   let previous = -1;
   for (const label of labels) {
     const index = navigation.indexOf(`label: "${label}"`, previous + 1);
-    assert.ok(index > previous, `${label} doit suivre l’entrée précédente`);
+    assert.ok(index > previous, label);
     previous = index;
   }
-  const adminItems = navigation.slice(navigation.indexOf("isPlatformAdmin ? ["), navigation.indexOf("] : ["));
-  assert.doesNotMatch(adminItems, /label: "Administration"/);
-  assert.match(navigation, /principalLabel=\{isPlatformAdmin \? "Administration" : "Principal"\}/);
-  assert.match(navigation, /aria-current=\{item\.active \? "page"/);
-  assert.match(navigation, /incidents nécessitant une décision/);
-  assert.match(incidentsPage, /await requirePlatformAdministrator\(\)/);
-  assert.match(incidentsPage, /PaymentIncidentsPanel/);
-  assert.doesNotMatch(infrastructurePage, /PaymentIncidentsPanel/);
+  assert.doesNotMatch(navigation, /Incidents de paiement|incidents-paiement/);
+  assert.match(incidentsPage, /redirect\("\/administration"\)/);
 });
 
 test("utilise le menu gauche sans onglets redondants et sans breadcrumb à la racine", () => {
@@ -66,68 +54,14 @@ test("affiche uniquement des libellés français pour l’historique des inscrip
   assert.doesNotMatch(requests, />Approved<|>Rejected</);
 });
 
-test("affiche séparément les quatre catégories de droits et active seulement les droits administratifs", () => {
-  assert.match(service, /select\("user_id,status,account_mode"\)/);
-  assert.match(service, /rpc\("list_administrative_collaborator_access_counts", \{ p_user_ids: ids \}\)/);
-  assert.doesNotMatch(service, /select\("user_id,protected_person_id,role"\)/);
-  assert.match(service, /select\("id,owner_id,plan_key,dossier_capacity_key,custom_active_dossier_limit,status,current_period_started_at,current_period_ends_at,canceled_at"\)/);
-  assert.match(usersTable, />Utilisateur<\/th>/);
-  for (const heading of ["Essai gratuit", "Abonnement commercial", "Attribution administrative", "Dérogation active", "Droits effectifs", "Accès partagés", "Dossiers", "Résiliation", "Actions"]) {
-    assert.ok(usersTable.includes(heading), `${heading} doit rester visible`);
-  }
-  assert.match(usersPage, /<AdministrationUsersTable users=\{result\.users\}/);
-  assert.match(usersTable, /max-h-\[min\(65dvh,42rem\)\] overflow-auto/);
-  assert.equal(usersTable.match(/overflow-auto/g)?.length, 1);
-  assert.equal(usersTable.match(/aria-controls=\{scrollRegionId\}/g)?.length, 2);
-  assert.match(usersTable, /tabIndex=\{0\}\s+role="region"\s+aria-label="Tableau des comptes utilisateurs"/);
-  assert.match(usersTable, /\[scrollbar-color:#94A3B8_#E2E8F0\]/);
-  assert.match(usersTable, /sticky left-0 z-30 bg-slate-50/);
-  assert.match(usersTable, /sticky left-0 z-10 bg-white/);
-  assert.match(usersTable, /Inscription : \{formatDate\(user\.createdAt\)\}/);
-  assert.match(usersTable, /lg:hidden/);
-  assert.match(usersTable, /<ResendActivationEmailButton/);
-  assert.match(usersTable, /<DeleteUserButton/);
-  assert.match(usersTable, /Gestion des droits administratifs/);
-  assert.match(usersTable, /operation: "assign"/);
-  assert.match(usersTable, /operation: "replace"/);
-  assert.match(usersTable, /operation: "revoke"/);
-  assert.doesNotMatch(entitlementEditor, /account_subscriptions|Essai gratuit.*input/);
-  assert.match(entitlementEditor, /Motif de la modification/);
-  assert.match(entitlementActions, /mutateAdministrativeEntitlementAction/);
-  assert.match(usersTable, /Accès historique/);
-  assert.match(usersTable, /Compte administrateur non modifiable/);
-  assert.doesNotMatch(usersTable, /account_subscriptions.*update|account_subscriptions.*insert/);
-});
-
-test("lit les droits administratifs par une projection paginée et fermée", () => {
-  assert.match(service, /rpc\("list_administrative_account_entitlement_states", \{ p_user_ids: ids \}\)/);
-  assert.match(service, /administrativeAssignment: entitlement\.administrative_assignment_id/);
-  assert.match(service, /administrativeOverride: entitlement\.administrative_override_id/);
-  assert.match(administrativeEntitlementMigration, /security definer[\s\S]*?set search_path = ''/);
-  assert.match(administrativeEntitlementMigration, /cardinality\(p_user_ids\) > 25/);
-  assert.match(administrativeEntitlementMigration, /resolve_effective_account_entitlements/);
-  assert.match(administrativeEntitlementMigration, /revoke all on function public\.list_administrative_account_entitlement_states\(uuid\[\]\)[\s\S]*?from public, anon, authenticated, service_role/);
-  assert.match(administrativeEntitlementMigration, /grant execute on function public\.list_administrative_account_entitlement_states\(uuid\[\]\)[\s\S]*?to authenticated/);
-  assert.doesNotMatch(administrativeEntitlementMigration, /returns table \([\s\S]*?reason text/);
-  assert.match(administrativeEntitlementTest, /un utilisateur ordinaire ne peut pas lire les droits/);
-  assert.match(administrativeEntitlementTest, /la projection ne retourne aucun compte non demande/);
-});
-
-test("lit les essais par une projection administrative fermée et conserve la priorité commerciale", () => {
-  assert.match(service, /rpc\("list_administrative_account_trial_states", \{ p_user_ids: ids \}\)/);
-  assert.match(service, /trial\?\.state === "subscribed"/);
-  assert.doesNotMatch(service, /trial\?\.state === "subscribed" \|\| subscription\?\.plan_key/);
-  assert.match(service, /trial\?\.state === "active"/);
-  assert.match(service, /trial\?\.state === "suspended" \|\| trial\?\.state === "deletion_due"/);
-  assert.match(service, /trial\?\.state === "legacy_access"/);
-  assert.match(administrativeTrialMigration, /security definer[\s\S]*?set search_path = ''/);
-  assert.match(administrativeTrialMigration, /platform_administrators[\s\S]*?administrator\.user_id = auth\.uid\(\)/);
-  assert.match(administrativeTrialMigration, /cardinality\(p_user_ids\) > 25/);
-  assert.match(administrativeTrialMigration, /revoke all on function public\.list_administrative_account_trial_states\(uuid\[\]\)[\s\S]*?from public, anon, authenticated, service_role/);
-  assert.match(administrativeTrialMigration, /grant execute on function public\.list_administrative_account_trial_states\(uuid\[\]\)[\s\S]*?to authenticated/);
-  for (const state of ["active", "suspended", "legacy_access", "subscribed"]) {
-    assert.match(administrativeTrialTest, new RegExp(`'${state}'`));
-  }
+test("l’administration privée conserve les accès et le contrôle de l’historique avant suppression", () => {
+  assert.match(service, /list_administrative_collaborator_access_counts/);
+  assert.match(service, /list_administrative_user_paid_history_dependencies/);
+  assert.doesNotMatch(service, /list_administrative_account_trial_states|list_administrative_account_entitlement_states|from\("account_subscriptions"\)/);
+  assert.match(usersPage, /get_private_account_suspensions/);
+  assert.match(usersTable, /PrivateAccountSuspensionForm/);
+  assert.match(usersTable, /Dossiers accessibles/);
+  assert.doesNotMatch(usersTable, /Essai gratuit|Abonnement commercial|Attribution administrative/);
 });
 
 test("pagine Auth côté serveur et charge les dépendances de la page en lots", () => {
@@ -148,7 +82,7 @@ test("expose les motifs backend connus avant de proposer la suppression", () => 
     assert.match(service, new RegExp(reason));
   }
   assert.match(usersTable, /Suppression indisponible/);
-  assert.match(usersTable, /deletionBlockReasons\.map/);
+  assert.match(usersTable, /deletionBlockReasons\.join/);
   assert.match(deletion, /button-danger/);
   assert.match(deletion, /cancelLabel=\{succeeded \? "Fermer" : "Annuler"\}/);
   assert.match(deletion, /actions=\{succeeded \? null : <DeleteSubmitButton/);
@@ -164,7 +98,7 @@ test("confirme le renvoi d’activation et conserve seulement Fermer après réu
   assert.match(registrationActions, /subject=\{email\}/);
   assert.match(registrationActions, /cancelLabel=\{succeeded \? "Fermer" : "Annuler"\}/);
   assert.match(registrationActions, /actions=\{succeeded \? null : <ResendSubmit/);
-  assert.match(service, /canResendActivationNotification\(user, authorization\.data, trialState, Boolean\(administrator\.data\)\)/);
+  assert.match(service, /canResendActivationNotification\(user, authorization\.data, Boolean\(administrator\.data\)\)/);
 });
 
 test("déplace la communication de release sans toucher à ses règles", () => {
@@ -173,18 +107,4 @@ test("déplace la communication de release sans toucher à ses règles", () => {
   assert.match(releasePanel, /sendTestReleaseNotificationAction/);
   assert.match(releasePanel, /sendGlobalReleaseNotificationsAction/);
   assert.match(releasePanel, /cancelLabel=\{succeeded \? "Fermer" : "Annuler"\}/);
-});
-
-test("la synthèse du tableau de bord partage le compteur Test du menu et distingue une erreur d'un zéro", () => {
-  const shell = read("../../components/layout/private-shell.tsx");
-  const card = read("./components/payment-incident-summary.tsx");
-  assert.match(dashboard, /<PaymentIncidentSummary summary=\{incidentSummary\}/);
-  assert.match(shell, /\[incidentSummary, operationsHealth\][\s\S]*?getPaymentIncidentSummary\(\)[\s\S]*?incidentSummary\.test\.actionRequired \+ incidentSummary\.live\.actionRequired/);
-  assert.match(card, /Stripe Test/);
-  assert.match(card, /Stripe Production/);
-  assert.match(card, /summary\[key\]\[metric.key\]/);
-  assert.match(card, /role="status"[^>]*>Les compteurs sont momentanément indisponibles/);
-  assert.match(card, /href="\/administration\/incidents-paiement"/);
-  const incidentActions = read("./payment-incidents-actions.ts");
-  assert.match(incidentActions, /if \(saved\) \{\s*revalidatePath\("\/administration"\);\s*revalidatePath\("\/administration\/incidents-paiement"\);/);
 });

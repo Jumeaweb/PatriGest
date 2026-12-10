@@ -18,7 +18,7 @@ Le travail `bc148ea3-2f31-43d6-85d1-0e24aed23cf7` a été autorisé puis scellé
 
 Après clôture et revue des dépendances résiduelles, l’API Auth a confirmé les suppressions dans l’ordre Lecteur, Gestionnaire puis Propriétaire D2. Les recherches après suppression n’ont retrouvé aucun des trois utilisateurs, profils, accès ni autorisations. Le client Stripe Test du propriétaire est conservé sans lien Auth, avec ses trois tentatives et ses neuf événements. Les cinq autres clients Test déjà détachés subsistent.
 
-Les sept empreintes du dossier réel concordent avant et après. Les deux comptes protégés et le rôle administrateur sont présents. Les 144 migrations, les verrous commerciaux, J30/J60 et la désactivation de la purge globale sont confirmés. PatriGest reste en v0.9.8. PAT-PERSO-02C attend une autorisation distincte.
+Les sept empreintes du dossier réel concordent avant et après. Les deux comptes protégés et le rôle administrateur sont présents. Les 144 migrations, les verrous commerciaux, J30/J60 et la désactivation de la purge globale sont confirmés. PatriGest reste en v0.9.8. [PAT-PERSO-02C](PAT-PERSO-02C.md) prépare le retrait applicatif de Stripe après la recette 6/6 de 02B3. Le retrait des configurations distantes reste soumis à validation distincte.
 
 ## Blocage D2 constaté pendant PAT-PERSO-02B
 

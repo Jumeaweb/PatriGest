@@ -6,7 +6,7 @@ export const REGISTRATION_REJECTION_SUPPORT_EMAIL = "support@jumeaweb.fr";
 export function buildRegistrationRejectionNotification() {
   const greeting = "Bonjour,";
   const refusal = "Nous vous informons que votre demande d'inscription à PatriGest n'a pas été acceptée.";
-  const access = "Votre compte ne sera donc pas activé et aucun essai gratuit ne sera démarré.";
+  const access = "Votre compte ne sera donc pas activé.";
   const support = `Pour toute question concernant cette décision, vous pouvez contacter notre équipe à ${REGISTRATION_REJECTION_SUPPORT_EMAIL}.`;
   const signature = "L'équipe PatriGest\nÉdité par Jumeaweb";
 

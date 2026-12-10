@@ -9,7 +9,7 @@ import { logoutAction } from "@/app/(auth)/actions";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { APP_NAME, APP_VERSION } from "@/lib/app";
 
-export type PrivateSection = "dashboard" | "dossiers" | "settings" | "account" | "administration" | "administration-requests" | "administration-users" | "administration-communications" | "administration-payment-incidents" | "administration-infrastructure" | "history";
+export type PrivateSection = "dashboard" | "dossiers" | "settings" | "account" | "administration" | "administration-requests" | "administration-users" | "administration-communications" | "administration-infrastructure" | "history";
 export type DossierSection = "dashboard" | "patrimony" | "overview" | "accounts" | "operations" | "periods" | "access" | "properties" | "debts" | "reports";
 export type PrivateDossierContext = { id: string; name: string; current: DossierSection; accessRole?: "owner" | "manager" | "read_only" };
 type NavigationItem = { label: string; href: string; icon: LucideIcon; active: boolean; count?: number; countLabel?: string };

@@ -14,7 +14,8 @@ test("le message de refus reprend le contenu validé sans motif", () => {
   assert.equal(REGISTRATION_REJECTION_NOTIFICATION_SUBJECT, "PatriGest — Réponse à votre demande d'inscription");
   assert.equal(REGISTRATION_REJECTION_SUPPORT_EMAIL, "support@jumeaweb.fr");
   assert.match(message.text, /n'a pas été acceptée/);
-  assert.match(message.text, /aucun essai gratuit ne sera démarré/);
+  assert.match(message.text, /Votre compte ne sera donc pas activé/);
+  assert.doesNotMatch(message.text + message.html, /essai gratuit/);
   assert.match(message.text, /support@jumeaweb\.fr/);
   assert.match(message.text, /Édité par Jumeaweb/);
   assert.match(message.html, /mailto:support@jumeaweb\.fr/);

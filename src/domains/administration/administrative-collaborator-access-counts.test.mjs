@@ -31,11 +31,11 @@ function load(path, imports) {
 const { AdministrationUsersTable } = load("./components/administration-users-table.tsx", {
   "./delete-user-button": { DeleteUserButton: () => null },
   "./registration-review-actions": { ResendActivationEmailButton: () => createElement("button", null, "Renvoyer la notification d’activation") },
-  "./administration-user-entitlement-editor": { AdministrationUserEntitlementEditor: () => null },
+  "./private-account-forms": { PrivateAccountSuspensionForm: () => null },
 });
 
 function serviceHarness({ allowed = true, sharesResult, mode = "collaborator", status = "active",
-  trialState = "awaiting_activation", targetIsAdmin = false, bannedUntil, email = "recette-1@example.test" } = {}) {
+  restricted = false, targetIsAdmin = false, bannedUntil, email = "recette-1@example.test" } = {}) {
   const calls = [];
   const sent = [];
   const fixtureUsers = [
@@ -77,8 +77,8 @@ function serviceHarness({ allowed = true, sharesResult, mode = "collaborator", s
           { user_id: "recette-2", total_count: 0, manager_count: 0, read_only_count: 0 },
         ], error: null };
       }
-      if (name === "list_administrative_account_trial_states") {
-        return { data: trialState ? [{ user_id: "recette-1", state: trialState }] : [], error: null };
+      if (name === "get_private_account_suspensions") {
+        return { data: [{ user_id: args.p_user_ids[0], restricted }], error: null };
       }
       return { data: [], error: null };
     },
@@ -123,9 +123,9 @@ test("un échec de projection laisse les compteurs indisponibles et conserve le 
   assert.equal(user.effectiveSharedAccess, null);
   assert.equal(user.canDelete, false);
   assert.ok(user.deletionBlockReasons.includes("Accès à un dossier partagé"));
-  const html = renderToStaticMarkup(createElement(AdministrationUsersTable, { users: [user] }));
-  assert.equal(html.match(/Compteurs des accès partagés indisponibles/g)?.length, 2);
-  assert.doesNotMatch(html, /Aucun dossier partagé|Gestionnaire : 0/);
+  const html = renderToStaticMarkup(createElement(AdministrationUsersTable, { users: [user], access: [] }));
+  assert.match(html, /Dossiers accessibles<\/dt><dd>Indisponible/);
+  assert.match(html, /Suppression indisponible/);
 });
 
 test("une projection incohérente ou incomplète laisse les compteurs indisponibles", async () => {
@@ -141,47 +141,38 @@ test("un non-administrateur est refusé avant tout chargement de comptes ou comp
   assert.ok(calls.every((call) => call.table === "platform_administrators"));
 });
 
-test("le tableau et les cartes mobiles partagent les libellés et les compteurs collaborateurs", async () => {
+test("les cartes privées distinguent zéro des compteurs d’accès indisponibles", async () => {
   const { users: [fixture] } = await serviceHarness().getPlatformUsers();
-  for (const [total, manager, readOnly, expected] of [
-    [0, 0, 0, "Aucun dossier partagé"],
-    [1, 1, 0, "1 dossier partagé"],
-    [1, 0, 1, "1 dossier partagé"],
-    [3, 2, 1, "3 dossiers partagés"],
-  ]) {
+  for (const [total, manager, readOnly] of [[0, 0, 0], [1, 1, 0], [1, 0, 1], [3, 2, 1]]) {
     const html = renderToStaticMarkup(createElement(AdministrationUsersTable, {
       users: [{ ...fixture, effectiveSharedAccess: { total, manager, readOnly } }],
-    }));
-    assert.match(html, /lg:block/);
-    assert.match(html, /lg:hidden/);
-    for (const text of [expected, `Gestionnaire : ${manager}`, `Lecture seule : ${readOnly}`, "Accès partagés uniquement"]) {
-      assert.equal(html.split(text).length - 1, 2, text);
-    }
-    assert.equal(html.match(/>Non applicable</g)?.length, 4);
-    assert.doesNotMatch(html, /Essai gratuit en cours pour|Aucune formule|Capacité non attribuée/);
+      access: [],
+    })).replaceAll("<!-- -->", "");
+    assert.ok(html.includes(total + " · " + manager + " gestion · " + readOnly + " lecture"));
+    assert.doesNotMatch(html, /Essai gratuit|Aucune formule|Capacité non attribuée/);
   }
 });
 
-test("la notification utilise la même éligibilité sur ordinateur, sur mobile et côté serveur", async (t) => {
-  for (const [name, options, eligible] of [
-    ["autonome actif", {}, true],
-    ["collaborateur actif", { mode: "collaborator" }, false],
-    ["en attente", { status: "pending" }, false],
-    ["inactif", { status: "rejected" }, false],
-    ["essai suspendu", { trialState: "suspended" }, false],
-    ["échéance J60", { trialState: "deletion_due" }, false],
-    ["suspendu côté Auth", { bannedUntil: "2099-01-01T00:00:00Z" }, false],
-    ["administrateur", { targetIsAdmin: true }, false],
-    ["mode indéfini", { mode: null }, false],
-    ["état indisponible", { trialState: null }, false],
-    ["adresse indisponible", { email: "" }, false],
+test("la notification est réservée à un autonome actif dont l’accès privé est ouvert", async (t) => {
+  for (const [name, options, eligible, allowedByStatus] of [
+    ["autonome actif", {}, true, true],
+    ["collaborateur actif", { mode: "collaborator" }, false, false],
+    ["en attente", { status: "pending" }, false, false],
+    ["inactif", { status: "rejected" }, false, false],
+    ["accès privé suspendu", { restricted: true }, false, true],
+    ["suspendu côté Auth", { bannedUntil: "2099-01-01T00:00:00Z" }, false, false],
+    ["administrateur", { targetIsAdmin: true }, false, false],
+    ["mode indéfini", { mode: null }, false, false],
+    ["adresse indisponible", { email: "" }, false, false],
   ]) {
     await t.test(name, async () => {
-      const harness = serviceHarness({ mode: "autonomous", trialState: "active", ...options });
+      const harness = serviceHarness({ mode: "autonomous", ...options });
       const { users: [user] } = await harness.getPlatformUsers();
-      assert.equal(user.canResendActivationEmail, eligible);
-      const html = renderToStaticMarkup(createElement(AdministrationUsersTable, { users: [user] }));
-      assert.equal(html.match(/Renvoyer la notification d’activation/g)?.length ?? 0, eligible ? 2 : 0);
+      assert.equal(user.canResendActivationEmail, allowedByStatus);
+      const html = renderToStaticMarkup(createElement(AdministrationUsersTable, {
+        users: [user], access: [{ user_id: user.id, restricted: Boolean(options.restricted) }],
+      }));
+      assert.equal(html.includes("Renvoyer la notification d’activation"), eligible);
       if (eligible) {
         await harness.resendApplicationActivationEmail(user.id);
         assert.deepEqual(harness.sent, [{ email: user.email, firstName: "Camille", lastName: "Recette" }]);
@@ -194,7 +185,7 @@ test("la notification utilise la même éligibilité sur ordinateur, sur mobile 
 });
 
 test("un appel de renvoi par un non-administrateur n'envoie aucun message", async () => {
-  const harness = serviceHarness({ allowed: false, mode: "autonomous", trialState: "active" });
+  const harness = serviceHarness({ allowed: false, mode: "autonomous" });
   const { resendApplicationActivationEmailAction } = load("./actions.ts", {
     "next/cache": {},
     "./services/administration-service": { resendApplicationActivationEmail: harness.resendApplicationActivationEmail },
@@ -221,38 +212,14 @@ test("la notification initiale suit toujours l'activation administrative", async
   assert.ok(harness.calls.some((call) => call.rpc === "review_application_user_registration"));
 });
 
-test("les motifs d'éligibilité restent dans les rubriques associées sur ordinateur et mobile", async () => {
-  const message = "Un abonnement commercial ou une attribution administrative est nécessaire pour créer une dérogation.";
-  const { users: [autonomous] } = await serviceHarness({ mode: "autonomous" }).getPlatformUsers();
-  const { users: [collaborator] } = await serviceHarness().getPlatformUsers();
-  for (const user of [autonomous, collaborator]) {
-    const html = renderToStaticMarkup(createElement(AdministrationUsersTable, { users: [{
-      ...user, entitlements: { accessSource: "none", effectiveActiveDossierLimit: null, planAssignmentBlockCode: null,
-        entitlementOverrideBlockCode: "entitlement_base_required" },
-    }] }));
-    const cells = [...html.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((match) => match[1]);
-    assert.match(cells[4], /Aucune attribution/);
-    assert.match(cells[5], /Aucune dérogation/);
-    assert.doesNotMatch(cells[10], /Non applicable aux comptes collaborateurs|nécessaire pour créer une dérogation/);
-    assert.match(cells[10], /Suppression indisponible/);
-    if (user.accountMode === "collaborator") {
-      assert.equal(html.match(/Non applicable aux comptes collaborateurs\./g)?.length, 4);
-      assert.doesNotMatch(html, />Attribuer<\/button>/);
-    } else {
-      assert.ok(cells[5].includes(message));
-      assert.match(html, /<dt[^>]*>Dérogation active<\/dt>[\s\S]*?nécessaire pour créer une dérogation\./);
-      assert.equal(html.match(/>Attribuer<\/button>/g)?.length, 2);
-    }
-  }
-});
-
-test("les comptes autonomes et en attente conservent leurs libellés", async () => {
+test("le mode et la suspension privés restent distincts des motifs de suppression", async () => {
   const { users } = await serviceHarness({ mode: "autonomous" }).getPlatformUsers();
-  const html = renderToStaticMarkup(createElement(AdministrationUsersTable, { users }));
-  assert.match(html, /Compte autonome/);
-  assert.match(html, /Mode non défini/);
-  assert.match(html, /En attente/);
-  assert.match(html, /Non démarré/);
-  assert.match(html, /Aucun abonnement commercial/);
-  assert.doesNotMatch(html, /Non applicable|Accès partagés uniquement/);
+  const html = renderToStaticMarkup(createElement(AdministrationUsersTable, {
+    users, access: [{ user_id: users[0].id, suspended: true, restricted: true, reason: "Motif de recette" }],
+  })).replaceAll("<!-- -->", "");
+  assert.match(html, /Autonome · Suspendu/);
+  assert.match(html, /Mode non défini · En attente/);
+  assert.match(html, /Motif de recette/);
+  assert.match(html, /Suppression indisponible/);
+  assert.doesNotMatch(html, /Abonnement commercial|Dérogation active/);
 });

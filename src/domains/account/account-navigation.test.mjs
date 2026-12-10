@@ -48,19 +48,12 @@ test("conserve les réglages existants dans Profil et une navigation horizontale
   assert.match(navigation, /min-h-11[^"]*shrink-0[^"]*whitespace-nowrap/);
 });
 
-test("les futurs services restent informatifs et réutilisent la tarification centrale", () => {
+test("Mes données présente l’export prévu sans offres ni facturation", () => {
   const views = readFileSync(new URL("./components/account-service-views.tsx", import.meta.url), "utf8");
-  assert.match(views, /import \{ COMMERCIAL_PRICING_PLANS \} from "@\/lib\/pricing"/);
-  assert.match(views, /Les abonnements PatriGest ne sont pas encore disponibles/);
-  assert.match(views, /Vous n’avez pas de période payée confirmée/);
-  assert.doesNotMatch(views, /Capacités supplémentaires prévues|DOSSIER_CAPACITIES/);
-  assert.match(views, /href="\/tarifs"/);
-  assert.match(views, /Aucune facture disponible/);
-  assert.match(views, /Aucune action de résiliation n’est nécessaire ou possible actuellement/);
   assert.match(views, /Export ZIP à venir/);
   assert.match(views, /utilisateurs autorisés à accéder aux données/);
   assert.match(views, /PAT-EXPORT-01/);
-  assert.doesNotMatch(views, /Résilier maintenant|date de renouvellement :|Visa|Mastercard/i);
+  assert.doesNotMatch(views, /tarifs|checkout|factur|abonnement|Stripe|Visa|Mastercard/i);
 });
 
 test("intègre le statut au Profil sans conserver l’ancienne carte Compte", () => {

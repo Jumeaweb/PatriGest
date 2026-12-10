@@ -64,7 +64,6 @@ function signupHarness(invitation = null) {
       },
     },
     "@/domains/access/services": {},
-    "@/domains/trials/services": { recordAccountTrialTermsAcceptance: async (id) => calls.consentUsers.push(id) },
     "@/domains/trials/constants": { ACCOUNT_TRIAL_TERMS_VERSION: "test-terms" },
     "@/domains/administration/services/registration-review-notification-service": {},
   });

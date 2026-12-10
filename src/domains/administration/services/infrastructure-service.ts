@@ -2,7 +2,6 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 import { cache } from "react";
-import { billingOperationsHealth } from "../billing-operations-health";
 import { collectInfrastructureStatuses, type InfrastructureAdapters } from "../infrastructure-monitoring";
 import { requirePlatformAdministrator } from "./administration-service";
 import { getGandiInfrastructure } from "./gandi-infrastructure-service";
@@ -26,20 +25,7 @@ const getCachedInfrastructureStatuses = unstable_cache(
 
 const getInfrastructureAdministrator = cache(requirePlatformAdministrator);
 
-export const getBillingOperationsHealth = cache(async () => {
-  const { supabase } = await getInfrastructureAdministrator();
-  try {
-    const { data, error } = await withInfrastructureTimeout(
-      async signal => supabase.rpc("get_billing_operations_health").abortSignal(signal),
-    );
-    return error ? null : billingOperationsHealth.safeParse(data).data ?? null;
-  } catch {
-    return null;
-  }
-});
-
 export async function getInfrastructureDashboard() {
   await getInfrastructureAdministrator();
   return { results: await getCachedInfrastructureStatuses() };
-
 }

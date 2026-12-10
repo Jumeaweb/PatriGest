@@ -1,5 +1,7 @@
 # PatriGest — Décisions commerciales pour la v1.0.0
 
+> **Archive.** La décision du 9 décembre 2026 a abandonné la commercialisation. Ce texte retrace les arbitrages de l’ancien projet commercial. La procédure en vigueur est [le retrait des intégrations commerciales](PAT-PERSO-02C.md).
+
 Référentiel établi le 5 décembre 2026 à partir de la v0.9.7. Les ventes publiques, l’activation automatique des nouveaux comptes et les suppressions automatiques restent désactivées. Toute ouverture commerciale exige l’autorisation explicite du propriétaire du projet.
 
 ### Décision 1 — Ouverture commerciale

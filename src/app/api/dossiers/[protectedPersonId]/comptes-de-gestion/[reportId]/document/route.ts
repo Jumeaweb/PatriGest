@@ -47,7 +47,7 @@ export async function POST(request: Request, { params }: Params) {
   try {
     const { supabase } = await getAuthenticatedUser();
     const { data: capabilities } = await supabase.rpc("get_management_report_commercial_capabilities", { p_protected_person_id: ids.protectedPersonId });
-    if (!capabilities?.[0]?.can_generate) return NextResponse.json({ message: "La génération du PDF nécessite un abonnement. Votre préparation est conservée." }, { status: 403 });
+    if (!capabilities?.[0]?.can_generate) return NextResponse.json({ message: "Vous ne disposez pas des droits nécessaires pour générer le PDF. Votre préparation est conservée." }, { status: 403 });
     const generated = await livePreview(ids.protectedPersonId, ids.reportId, "generated");
     if (!generated.success) {
       console.error("MANAGEMENT_REPORT_PROJECT_CONTEXT_FAILURE", {
@@ -137,7 +137,7 @@ export async function PATCH(request: Request, { params }: Params) {
   if (!ids) return NextResponse.json({ message: "Compte de gestion introuvable." }, { status: 404 });
   const { supabase } = await getAuthenticatedUser();
   const { data: capabilities } = await supabase.rpc("get_management_report_commercial_capabilities", { p_protected_person_id: ids.protectedPersonId });
-  if (!capabilities?.[0]?.can_finalize) return NextResponse.json({ message: "La finalisation nécessite un abonnement. Votre projet est conservé." }, { status: 403 });
+  if (!capabilities?.[0]?.can_finalize) return NextResponse.json({ message: "Vous ne disposez pas des droits nécessaires pour finaliser le PDF. Votre projet est conservé." }, { status: 403 });
   const context = await getManagementReportPreviewState(ids.protectedPersonId, ids.reportId);
   if (!context) return NextResponse.json({ message: "Compte de gestion introuvable." }, { status: 404 });
   if (context.person.accessRole === "read_only") return NextResponse.json({ message: "Vous ne pouvez pas finaliser ce compte de gestion." }, { status: 403 });

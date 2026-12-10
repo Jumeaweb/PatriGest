@@ -69,10 +69,10 @@ export interface DossierCapacityRpcGateway {
 }
 
 export const DOSSIER_CAPACITY_ERROR_MESSAGES = {
-  quota_reached: "Vous avez atteint le nombre maximal de dossiers actifs autorisé par votre abonnement.",
-  account_suspended: "Vos droits sont suspendus. Consultez Mon compte > Abonnement.",
-  subscription_missing: "Aucun abonnement actif ne permet actuellement de créer ou de restaurer un dossier.",
-  configuration_unavailable: "La capacité de votre abonnement est temporairement indisponible.",
+  quota_reached: "Vous avez atteint le nombre maximal de dossiers actifs.",
+  account_suspended: "Votre accès est suspendu. Contactez l’administrateur PatriGest.",
+  subscription_missing: "La création ou la restauration d’un dossier est indisponible pour ce compte.",
+  configuration_unavailable: "Impossible de vérifier les droits de création ou de restauration pour le moment.",
   access_denied: "Vous ne disposez pas des droits nécessaires pour consulter cette capacité.",
   rpc_unavailable: "Le service de capacité des dossiers est temporairement indisponible.",
   invalid_response: "La réponse du service de capacité des dossiers est invalide.",
@@ -189,27 +189,6 @@ export function classifyDossierCapacityMutationError(
       return new DossierCapacityServiceError(mapDossierCapacityRpcError(error));
     default:
       return null;
-  }
-}
-
-export type OwnedDossierQuotaGate = {
-  active_dossier_limit: number | null;
-  active_dossier_count: number;
-  remaining_dossier_count: number | null;
-  block_reason: string | null;
-};
-
-export function getDossierQuotaBlockMessage(gate: Pick<OwnedDossierQuotaGate, "block_reason"> | null) {
-  switch (gate?.block_reason) {
-    case "account_suspended":
-      return DOSSIER_CAPACITY_ERROR_MESSAGES.account_suspended;
-    case "quota_reached":
-      return "Le nombre maximal de dossiers actifs est atteint.";
-    case null:
-    case undefined:
-      return null;
-    default:
-      return DOSSIER_CAPACITY_ERROR_MESSAGES.configuration_unavailable;
   }
 }
 

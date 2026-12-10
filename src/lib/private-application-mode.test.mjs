@@ -1,24 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
-import { GET as runLifecycle } from "../app/api/stripe/lifecycle/route.ts";
-import { POST as runErasure } from "../app/api/stripe/erasure/route.ts";
 import { getAccountView } from "../domains/account/account-navigation.ts";
-import { stripeModeConfig } from "../domains/subscriptions/stripe-mode.ts";
+import { requiresApplicationAccess } from "./supabase/proxy-route-policy.ts";
 
-test("les fonctions Stripe restent fermées même si des anciennes variables sont présentes", () => {
-  for (const mode of ["test", "live"]) {
-    const prefix = "STRIPE_" + mode.toUpperCase();
-    for (const feature of ["CHECKOUT", "WEBHOOK", "BILLING", "TRIAL_SCHEDULE", "CADENCE", "ERASURE_REVIEW"]) {
-      assert.equal(stripeModeConfig(mode, feature, {
-        [prefix + "_" + feature + "_ENABLED"]: "true",
-        [prefix + "_SECRET_KEY"]: "rk_" + mode + "_fixture",
-        [prefix + "_ACCOUNT_ID"]: "acct_fixture",
-      }), null);
-    }
+test("les anciennes URL Stripe n’ont plus de gestionnaire ni d’exception d’accès public", () => {
+  for (const route of ["webhook", "webhook/live", "recovery", "recovery/live", "lifecycle", "erasure"]) {
+    assert.equal(existsSync(new URL("../app/api/stripe/" + route + "/route.ts", import.meta.url)), false);
+    assert.equal(requiresApplicationAccess("/api/stripe/" + route, false), true);
   }
-  assert.equal(runLifecycle().status, 503);
-  assert.equal(runErasure().status, 503);
+  const proxy = readFileSync(new URL("./supabase/proxy.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(proxy, /Stripe|SubscriptionLifecycleCron|LifecycleErasureCron/);
 });
 
 test("les anciennes vues de compte reviennent au profil et Mes données reste accessible", () => {

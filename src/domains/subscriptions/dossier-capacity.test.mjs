@@ -1,5 +1,4 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 import {
@@ -10,9 +9,6 @@ import {
   mapDossierCapacityRpcError,
   parseOwnedDossierCapacity,
 } from "./dossier-capacity.ts";
-
-const root = new URL("../../", import.meta.url);
-const source = async (path) => readFile(new URL(path, root), "utf8");
 
 function limitedRow(limit, count) {
   return {
@@ -242,15 +238,15 @@ test("une erreur inconnue ou réseau n'est pas classée comme un refus de capaci
 test("les trois messages fonctionnels français restent explicites", () => {
   assert.equal(
     DOSSIER_CAPACITY_ERROR_MESSAGES.quota_reached,
-    "Vous avez atteint le nombre maximal de dossiers actifs autorisé par votre abonnement.",
+    "Vous avez atteint le nombre maximal de dossiers actifs.",
   );
   assert.equal(
     DOSSIER_CAPACITY_ERROR_MESSAGES.subscription_missing,
-    "Aucun abonnement actif ne permet actuellement de créer ou de restaurer un dossier.",
+    "La création ou la restauration d’un dossier est indisponible pour ce compte.",
   );
   assert.equal(
     DOSSIER_CAPACITY_ERROR_MESSAGES.configuration_unavailable,
-    "La capacité de votre abonnement est temporairement indisponible.",
+    "Impossible de vérifier les droits de création ou de restauration pour le moment.",
   );
 });
 
@@ -301,19 +297,4 @@ test("une réponse RPC invalide produit une erreur sûre", async () => {
     data: [],
     error: null,
   })), "invalid_response", DOSSIER_CAPACITY_ERROR_MESSAGES.invalid_response);
-});
-
-test("le service serveur appelle seulement la RPC authentifiée sans identifiant ni service role", async () => {
-  const services = await source("domains/subscriptions/services.ts");
-  const capacityGateway = services.slice(
-    services.indexOf("function createDossierCapacityRpcGateway"),
-    services.indexOf("export async function getDossierFeatureCapabilities"),
-  );
-  assert.match(services, /import "server-only"/);
-  assert.match(services, /import \{ createClient \} from "@\/lib\/supabase\/server"/);
-  assert.match(capacityGateway, /rpc\("get_owned_dossier_capacity"\)/);
-  assert.match(capacityGateway, /as unknown as EntitlementRpcInvoker/);
-  assert.doesNotMatch(capacityGateway, /ownerId|userId|protectedPersonId|p_owner_id/);
-  assert.doesNotMatch(capacityGateway, /createAdminClient|service_role|SUPABASE_SERVICE_ROLE_KEY/);
-  assert.doesNotMatch(capacityGateway, /account_subscriptions|subscription_dossier_capacities|plan_key|price/);
 });

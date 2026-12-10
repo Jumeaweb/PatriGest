@@ -18,7 +18,7 @@ export const dynamic = "force-dynamic";
 export default async function AccountPage({
   searchParams,
 }: {
-  searchParams: Promise<{ vue?: string | string[]; checkout?: string | string[]; attempt?: string | string[] }>;
+  searchParams: Promise<{ vue?: string | string[] }>;
 }) {
   const current = getAccountView((await searchParams).vue);
   const currentProfileView = isAccountProfileView(current) ? current : null;

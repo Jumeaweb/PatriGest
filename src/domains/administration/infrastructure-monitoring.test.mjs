@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { billingOperationsHealth, countBillingOperationReviews, infrastructureBadgeCount, summarizeBillingOperationsHealth } from "./billing-operations-health.ts";
 
 import {
   buildGandiResult,
@@ -71,8 +70,8 @@ test("un adaptateur défaillant ne masque pas les trois autres fournisseurs", as
 
 test("la page est protégée avant le cache et les fournisseurs restent server-only", () => {
   assert.match(service, /getInfrastructureAdministrator = cache\(requirePlatformAdministrator\)/);
-  assert.match(service, /await getInfrastructureAdministrator\(\);\s*const \[results, health\] = await Promise\.all\(\[\s*getCachedInfrastructureStatuses\(\)/);
-  assert.match(service, /const \{ supabase \} = await getInfrastructureAdministrator\(\);[\s\S]*?supabase\.rpc\("get_billing_operations_health"\)/);
+  assert.match(service, /await getInfrastructureAdministrator\(\);\s*return \{ results: await getCachedInfrastructureStatuses\(\)/);
+  assert.doesNotMatch(service, /get_billing_operations_health/);
   assert.match(service, /Promise\.allSettled|collectInfrastructureStatuses/);
   assert.match(service, /revalidate: 300/);
   assert.match(page, /getInfrastructureDashboard\(\)/);
@@ -99,84 +98,4 @@ test("la supervision Resend utilise une clé distincte du transport d'envoi", ()
   assert.doesNotMatch(resendAdapter, /process\.env\.RESEND_API_KEY/);
   assert.match(resendTransport, /process\.env\.RESEND_API_KEY/);
   assert.doesNotMatch(resendTransport, /process\.env\.RESEND_MONITORING_API_KEY/);
-});
-
-test("la synthèse conserve les groupes Stripe Test et Production et les totaux sans environnement", () => {
-  const projection = billingOperationsHealth.parse({
-    erasureEnabled: false,
-    stripe: [
-      { mode: "test", reason: "INVOICE_UNLINKED", count: 1 },
-      { mode: "test", reason: "MISSING_CONTEXT", count: 2 },
-      { mode: "live", reason: "LEASE_EXPIRED", count: 4 },
-    ],
-    notifications: [{ reason: "trial_23", count: 2 }, { reason: "trial_27", count: 1 }],
-    erasures: [{ reason: "worker_error", count: 1 }],
-  });
-  assert.deepEqual(summarizeBillingOperationsHealth(projection), {
-    stripe: { test: 3, live: 4 }, notifications: 3, erasures: 1,
-  });
-});
-
-test("une projection vide produit quatre zéros et une réponse invalide ne représente pas zéro", () => {
-  const empty = { erasureEnabled: false, stripe: [], notifications: [], erasures: [] };
-  assert.deepEqual(summarizeBillingOperationsHealth(billingOperationsHealth.parse(empty)), {
-    stripe: { test: 0, live: 0 }, notifications: 0, erasures: 0,
-  });
-  assert.equal(billingOperationsHealth.safeParse(null).success, false);
-  assert.equal(billingOperationsHealth.safeParse({ ...empty, stripe: [{ mode: "unknown", reason: "UNKNOWN", count: 1 }] }).success, false);
-});
-
-test("les deux écrans partagent la projection et la carte se place avant l’inventaire documentaire", () => {
-  const overview = read("./components/administration-dashboard.tsx");
-  const summary = read("./components/billing-operations-summary.tsx");
-  const detailedPanel = read("./components/billing-operations-panel.tsx");
-  const incidents = read("../../app/administration/incidents-paiement/page.tsx");
-
-  assert.match(overview, /getBillingOperationsHealth\(\)/);
-  assert.match(service, /getCachedInfrastructureStatuses\(\),\s*getBillingOperationsHealth\(\)/);
-  assert.match(overview, /<PaymentIncidentSummary[\s\S]*?<BillingOperationsSummary health=\{operationsHealth\} \/>[\s\S]*?Inventaire documentaire/);
-  assert.match(summary, /href="\/administration\/infrastructure"/);
-  assert.match(summary, /role="status"[^>]*>Les compteurs sont momentanément indisponibles/);
-  assert.match(detailedPanel, /Supervision des traitements automatiques/);
-  assert.match(detailedPanel, /Exécuteur périodique des effacements/);
-  assert.match(summary + detailedPanel, /summarizeBillingOperationsHealth\(health\)/);
-  assert.doesNotMatch(incidents, /BillingOperationsSummary|BillingOperationsPanel/);
-});
-
-test("la qualification individuelle retire du badge seulement l’anomalie examinée", () => {
-  const projection = {
-    erasureEnabled: false, stripe: [], notifications: [], erasures: [],
-    anomalies: [
-      { id: "1".repeat(64), kind: "stripe", reason: "INVOICE_UNLINKED", source: "evt_Test", mode: "test", review: null },
-      { id: "2".repeat(64), kind: "stripe", reason: "INVOICE_UNLINKED", source: "evt_Test", mode: "live", review: null },
-    ],
-  };
-  const anomalies = billingOperationsHealth.parse(projection).anomalies;
-  assert.deepEqual(countBillingOperationReviews(anomalies), { toReview: 2, reviewed: 0, total: 2 });
-  anomalies[0].review = {
-    at: "2026-12-05T15:00:00+00:00", administrator: "d7168e6e-c86b-4b54-a147-9978be390e77", comment: "Contrôle effectué",
-  };
-  assert.deepEqual(countBillingOperationReviews(anomalies), { toReview: 1, reviewed: 1, total: 2 });
-  assert.equal(infrastructureBadgeCount(countBillingOperationReviews(anomalies).toReview), 1);
-  anomalies[1].review = anomalies[0].review;
-  assert.equal(infrastructureBadgeCount(countBillingOperationReviews(anomalies).toReview), undefined);
-  assert.equal(infrastructureBadgeCount(undefined), undefined);
-  const oldProjection = billingOperationsHealth.parse({ erasureEnabled: false, stripe: [], notifications: [], erasures: [] });
-  assert.equal(oldProjection.anomalies, undefined);
-});
-
-test("l’action d’examen actualise les deux écrans et le menu partage le compteur", () => {
-  const action = read("./billing-operations-actions.ts");
-  const shell = read("../../components/layout/private-shell.tsx");
-  const navigation = read("../../components/layout/private-navigation.tsx");
-  const panel = read("./components/billing-operations-panel.tsx");
-  const form = read("./components/billing-operation-review-form.tsx");
-  assert.match(action, /requirePlatformAdministrator\(\)[\s\S]*?review_billing_operation_anomaly/);
-  assert.match(action, /if \(error \|\| !data\)[\s\S]*?revalidatePath\("\/administration"\);\s*revalidatePath\("\/administration\/infrastructure"\);/);
-  assert.match(shell, /isPlatformAdmin[\s\S]*?getBillingOperationsHealth\(\)/);
-  assert.match(shell, /countBillingOperationReviews\(operationsHealth.anomalies\).toReview/);
-  assert.match(navigation, /label: "Infrastructure"[^\n]*count: infrastructureCount/);
-  assert.match(navigation, /Boolean\(item.count\).*?bg-orange-100/);
-  assert.match(form, /textarea name="comment" required maxLength=\{500\}/);
-  assert.match(panel, /Toujours signalée techniquement/);
 });
