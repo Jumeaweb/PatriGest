@@ -12,6 +12,8 @@ Les empreintes avant et après intervention concordent pour sept ensembles du do
 
 ## Blocage D2
 
+Le mécanisme de conservation et la procédure de reprise sont décrits dans [PAT-PERSO-02B2](PAT-PERSO-02B2.md). L’effacement distant D2 nécessite une autorisation distincte.
+
 Le dossier, ses trois comptes et ses cinq objets restent en place. Les 24 événements d’audit documentaire dépendent des opérations du dossier par clés étrangères restrictives. Le moteur d’effacement existant inclut les journaux liés dans son effacement et son scellement exige des indicateurs de purge activés. La suppression physique des documents est suspendue avant toute opération Storage. La prochaine étape consiste à qualifier un dispositif de conservation des journaux indépendant des données métier supprimables, avec preuve d’intégrité et correspondance des identifiants. Le futur retrait devra utiliser l’API Storage, vérifier l’identité et la version de chaque objet, puis réconcilier l’inventaire après chaque reprise. Les intégrations et les historiques commerciaux hors périmètre restent réservés à PAT-PERSO-02C.
 
 ## Correctif administratif à publier
