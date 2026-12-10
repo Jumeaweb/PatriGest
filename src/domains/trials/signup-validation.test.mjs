@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -25,7 +26,7 @@ function loadModule(relativePath, imports) {
   const testModule = { exports: {} };
   const resolve = (name) => {
     if (Object.hasOwn(imports, name)) return imports[name];
-    if (["zod", "react", "react/jsx-runtime", "react-dom"].includes(name)) {
+    if (["node:crypto", "zod", "react", "react/jsx-runtime", "react-dom"].includes(name)) {
       return requireModule(name);
     }
     throw new Error(`Import de test non prévu : ${name}`);
@@ -84,22 +85,17 @@ function signupHarness(invitation = null) {
   };
 }
 
-test("l'inscription autonome exige la valeur explicite on", async () => {
-  const valid = signupHarness();
-  assert.equal((await valid.signup({ trialTermsAccepted: "on" })).status, "success");
-  assert.equal(valid.calls.signups[0].options.data.patrigest_registration_intent, "autonomous");
-  assert.equal(valid.calls.signups[0].options.data.patrigest_trial_terms_accepted, true);
-  assert.deepEqual(valid.calls.consentUsers, ["fixture-user"]);
-  assert.deepEqual(valid.calls.validatedTokens, []);
-
-  for (const fields of [{}, { trialTermsAccepted: "yes" }]) {
-    const attempt = signupHarness();
-    const result = await attempt.signup(fields);
-    assert.equal(result.status, "error");
-    assert.match(result.fieldErrors.trialTermsAccepted[0], /Acceptez les conditions/);
-    assert.deepEqual(attempt.calls.signups, []);
-    assert.deepEqual(attempt.calls.consentUsers, []);
-  }
+test("un autonome doit avoir une invitation de l’administrateur et ne consent à aucun essai", async () => {
+  const forbidden = signupHarness();
+  assert.equal((await forbidden.signup({ trialTermsAccepted: "on" })).status, "error");
+  assert.deepEqual(forbidden.calls.signups, []);
+  const invited = signupHarness({ kind: "account", email });
+  assert.equal((await invited.signup({ invitationToken: token })).status, "success");
+  const metadata = invited.calls.signups[0].options.data;
+  assert.equal(metadata.patrigest_registration_intent, "autonomous");
+  assert.equal(metadata.patrigest_signup_proof, createHash("sha256").update(token).digest("hex"));
+  assert.equal(metadata.patrigest_trial_terms_accepted, undefined);
+  assert.deepEqual(invited.calls.consentUsers, []);
 });
 
 for (const role of ["manager", "read_only"]) {
@@ -116,6 +112,7 @@ for (const role of ["manager", "read_only"]) {
       first_name: "Gestionnaire",
       last_name: "PAT-STRIPE-RECETTE",
       patrigest_registration_intent: "collaborator",
+      patrigest_signup_proof: createHash("sha256").update(token).digest("hex"),
     });
     assert.equal(new URL(request.options.emailRedirectTo).searchParams.get("next"), `/invitations/${token}`);
     assert.deepEqual(calls.consentUsers, []);
@@ -128,7 +125,7 @@ test("un jeton invalide ou expiré est refusé avant la création Auth", async (
     const { calls, signup } = signupHarness();
     const result = await signup({ invitationToken: value });
     assert.equal(result.status, "error");
-    assert.match(result.message, /invitation est invalide ou a expiré/);
+    assert.match(result.message, /invitation.*(nécessaire|expiré)/i);
     assert.deepEqual(calls.validatedTokens, value === token ? [token] : []);
     assert.deepEqual(calls.signups, []);
   }
@@ -166,7 +163,7 @@ test("le résumé accessible renvoie aux champs visibles et conserve leurs messa
     "@/lib/auth/state": {},
     "./form-controls": controls,
   });
-  const invited = renderToStaticMarkup(createElement(SignupForm, { collaboratorInvitation: true }));
+  const invited = renderToStaticMarkup(createElement(SignupForm, { invitationToken: token }));
   const autonomous = renderToStaticMarkup(createElement(SignupForm));
   for (const html of [invited, autonomous]) {
     assert.match(html, /role="alert"[^>]*>[\s\S]*href="#passwordConfirmation"[^>]*>Confirmation du mot de passe<\/a> : Les mots de passe ne correspondent pas/);
@@ -174,5 +171,5 @@ test("le résumé accessible renvoie aux champs visibles et conserve leurs messa
     assert.match(html, /id="passwordConfirmation-error"[^>]*><p[^>]*>Les mots de passe ne correspondent pas/);
   }
   assert.doesNotMatch(invited, /trialTermsAccepted|Conditions de l’essai gratuit/);
-  assert.match(autonomous, /href="#trialTermsAccepted"[^>]*>Conditions de l’essai gratuit<\/a>/);
+  assert.doesNotMatch(autonomous, /trialTermsAccepted|Conditions de l’essai gratuit/);
 });

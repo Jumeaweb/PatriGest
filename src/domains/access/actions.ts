@@ -59,15 +59,19 @@ async function requirePlatformAdmin() {
   return { supabase, userId };
 }
 
-export async function submitAccountRequestAction(_state: AccessActionState, formData: FormData): Promise<AccessActionState> {
-  const parsed = requestSchema.safeParse({ firstName: formData.get("firstName"), lastName: formData.get("lastName"), email: formData.get("email"), message: formData.get("message") || undefined });
-  if (!parsed.success) return { status: "error", message: "Vérifiez les informations saisies.", fieldErrors: parsed.error.flatten().fieldErrors };
-  const supabase = await createClient();
-  const { error } = await supabase.from("account_requests").insert({ first_name: parsed.data.firstName, last_name: parsed.data.lastName, email: parsed.data.email, message: parsed.data.message || null });
-  if (error?.code === "23505") return { status: "error", message: "Une demande est déjà en attente pour cette adresse email." };
-  if (isEmailReservationError(error)) return { status: "error", message: "Cette adresse e-mail est déjà utilisée ou réservée dans PatriGest." };
-  if (error) return { status: "error", message: "Impossible d’envoyer votre demande. Réessayez dans quelques instants." };
-  return { status: "success", message: "Votre demande a bien été envoyée. Vous recevrez un email lorsqu’elle aura été traitée." };
+export async function inviteAutonomousAccountAction(_state: AccessActionState, formData: FormData): Promise<AccessActionState> {
+  const { supabase, userId } = await requirePlatformAdmin();
+  const parsed = requestSchema.safeParse({ firstName: formData.get("firstName"), lastName: formData.get("lastName"), email: formData.get("email") });
+  if (!parsed.success) return { status: "error", message: "Vérifiez le prénom, le nom et l’adresse e-mail." };
+  const invitation = await createAccountInvitation();
+  const { error } = await supabase.from("account_requests").insert({
+    first_name: parsed.data.firstName, last_name: parsed.data.lastName, email: parsed.data.email,
+    status: "approved", private_invitation: true, reviewed_by: userId, reviewed_at: new Date().toISOString(),
+    invitation_token_hash: invitation.tokenHash, invitation_expires_at: invitation.expiresAt,
+  });
+  if (error) return { status: "error", message: "Impossible de créer cette invitation. L’adresse est peut-être déjà utilisée ou réservée." };
+  revalidatePath("/administration/demandes");
+  return { status: "success", message: "Invitation privée créée.", invitationUrl: invitation.url, invitationExpiresAt: invitation.expiresAt };
 }
 
 export async function reviewAccountRequestAction(_state: AccessActionState, formData: FormData): Promise<AccessActionState> {
@@ -93,7 +97,7 @@ export async function regenerateAccountInvitationAction(_state: AccessActionStat
     const { supabase } = await requirePlatformAdmin();
     const id = z.string().uuid().parse(formData.get("id"));
     const invitation = await createAccountInvitation();
-    const { data, error } = await supabase.from("account_requests").update({ invitation_token_hash: invitation.tokenHash, invitation_expires_at: invitation.expiresAt }).eq("id", id).eq("status", "approved").is("invitation_used_at", null).select("id").maybeSingle();
+    const { data, error } = await supabase.from("account_requests").update({ invitation_token_hash: invitation.tokenHash, invitation_expires_at: invitation.expiresAt }).eq("id", id).eq("status", "approved").eq("private_invitation", true).is("invitation_used_at", null).select("id").maybeSingle();
     if (error || !data) throw error ?? new Error("Demande indisponible.");
     return { status: "success", message: "Lien d’inscription régénéré", invitationUrl: invitation.url, invitationExpiresAt: invitation.expiresAt };
   } catch { return { status: "error", message: "Impossible de régénérer ce lien d’inscription." }; }
@@ -110,7 +114,7 @@ export async function validateSignupInvitation(token: string) {
   const admin = createAdminClient();
   const now = new Date().toISOString();
   const [requestResult, dossierResult] = await Promise.all([
-    admin.from("account_requests").select("id,email,first_name,last_name").eq("invitation_token_hash", tokenHash).eq("status", "approved").is("invitation_used_at", null).gt("invitation_expires_at", now).maybeSingle(),
+    admin.from("account_requests").select("id,email,first_name,last_name").eq("private_invitation", true).eq("invitation_token_hash", tokenHash).eq("status", "approved").is("invitation_used_at", null).gt("invitation_expires_at", now).maybeSingle(),
     admin.from("protected_person_invitations").select("id,email,role,protected_person_id,invited_by").eq("token_hash", tokenHash).is("accepted_at", null).is("revoked_at", null).is("declined_at", null).gt("expires_at", now).maybeSingle(),
   ]);
   if (requestResult.data) return { kind: "account" as const, ...requestResult.data };
@@ -119,11 +123,6 @@ export async function validateSignupInvitation(token: string) {
     return { kind: "dossier" as const, ...dossierResult.data, ...displayContext, first_name: "", last_name: "" };
   }
   return null;
-}
-
-export async function markSignupInvitationUsed(token: string) {
-  const admin = createAdminClient();
-  await admin.from("account_requests").update({ invitation_used_at: new Date().toISOString() }).eq("invitation_token_hash", createHash("sha256").update(token).digest("hex")).is("invitation_used_at", null);
 }
 
 async function getDossierActor(protectedPersonId: string) {

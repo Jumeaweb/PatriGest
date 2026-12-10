@@ -1,13 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, Building2, CircleAlert, ExternalLink, Mail, Server } from "lucide-react";
+import { ArrowLeft, Building2, CircleAlert, Mail, Server } from "lucide-react";
 import { PublicFooter } from "@/components/marketing/public-footer";
 import { PublicHeader } from "@/components/marketing/public-header";
 import {
   APP_CONTACT_EMAIL,
   APP_NAME,
-  APP_PUBLISHER_NAME,
-  APP_PUBLISHER_URL,
   APP_SUPPORT_EMAIL,
 } from "@/lib/app";
 import { LEGAL_NOTICE_PUBLICATION_READY_VARIABLE } from "@/lib/legal-notice-config-core";
@@ -15,7 +13,7 @@ import { getLegalNoticeConfiguration } from "@/lib/legal-notice-config";
 
 export const metadata: Metadata = {
   title: "Mentions légales",
-  description: "Informations légales relatives au site et au service PatriGest, édités par Jumeaweb.",
+  description: "Informations relatives à PatriGest, application privée et non commerciale.",
   alternates: {
     canonical: "/mentions-legales",
   },
@@ -89,14 +87,12 @@ function CompleteLegalNotice({ values }: { values: Record<string, string> }) {
   return (
     <div className="mt-8 space-y-5">
       <LegalSection icon={Building2} title="Éditeur du site">
-        <p>{APP_NAME} est édité sous le nom commercial <strong>{APP_PUBLISHER_NAME}</strong>, entreprise individuelle relevant du régime de la micro-entreprise.</p>
+        <p>{APP_NAME} est une application privée et gratuite. Les informations d’édition sont en cours d’actualisation à la suite de l’arrêt de l’activité commerciale.</p>
         <dl className="mt-4 grid gap-3 sm:grid-cols-2">
           <LegalValue label="Identité légale" value={values.LEGAL_PUBLISHER_NAME} />
-          <LegalValue label="SIREN" value={values.LEGAL_PUBLISHER_SIREN} />
           <LegalValue className="sm:col-span-2" label="Adresse de domiciliation" value={values.LEGAL_PUBLISHER_ADDRESS} />
         </dl>
         <p className="mt-4 flex flex-wrap gap-x-5 gap-y-2 text-sm">
-          <a className="focus-ring inline-flex items-center gap-1.5 rounded-md font-semibold text-brand-accent hover:text-brand-foreground" href={`${APP_PUBLISHER_URL}/`} target="_blank" rel="noopener noreferrer">Site de Jumeaweb<ExternalLink aria-hidden="true" size={14} /></a>
           <a className="focus-ring inline-flex items-center gap-1.5 rounded-md font-semibold text-brand-accent hover:text-brand-foreground" href={`mailto:${APP_CONTACT_EMAIL}`}><Mail aria-hidden="true" size={14} />{APP_CONTACT_EMAIL}</a>
           <a className="focus-ring inline-flex items-center gap-1.5 rounded-md font-semibold text-brand-accent hover:text-brand-foreground" href={`mailto:${APP_SUPPORT_EMAIL}`}><Mail aria-hidden="true" size={14} />{APP_SUPPORT_EMAIL}</a>
         </p>

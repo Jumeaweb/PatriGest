@@ -97,7 +97,6 @@ export async function reviewApplicationRegistration(userId: string, decision: "a
       }
       throw new Error("Cette inscription a déjà été traitée.");
     }
-    if (error.code === "P4T07") throw new Error("Les conditions de l’essai gratuit doivent être acceptées avant l’activation du compte.");
     if (error.code === "P4M03") {
       throw new Error("Ce compte ne peut pas être activé en mode autonome tant qu’une invitation collaborateur est active pour cette adresse. Utilisez une adresse électronique distincte ou refusez l’invitation.");
     }
@@ -123,36 +122,30 @@ export async function reviewApplicationRegistration(userId: string, decision: "a
 function canResendActivationNotification(
   user: Pick<User, "email" | "banned_until">,
   authorization: { status: ApplicationUserAuthorizationStatus; account_mode: AccountMode | null } | null | undefined,
-  trialState: AccountTrialStateName | undefined,
   isPlatformAdmin: boolean,
 ) {
   return authorization?.status === "active"
     && authorization.account_mode === "autonomous"
     && !isPlatformAdmin
     && Boolean(user.email)
-    && (!user.banned_until || Date.parse(user.banned_until) <= Date.now())
-    && trialState !== undefined
-    && trialState !== "not_authorized"
-    && trialState !== "suspended"
-    && trialState !== "deletion_due";
+    && (!user.banned_until || Date.parse(user.banned_until) <= Date.now());
 }
 
 export async function resendApplicationActivationEmail(userId: string) {
   const { supabase } = await requirePlatformAdministrator();
   const admin = createAdminClient();
-  const [target, authorization, profile, administrator, trial] = await Promise.all([
+  const [target, authorization, profile, administrator, access] = await Promise.all([
     admin.auth.admin.getUserById(userId),
     admin.from("application_user_authorizations").select("status,account_mode").eq("user_id", userId).maybeSingle(),
     admin.from("profiles").select("first_name,last_name").eq("id", userId).maybeSingle(),
     admin.from("platform_administrators").select("user_id").eq("user_id", userId).maybeSingle(),
-    supabase.rpc("list_administrative_account_trial_states", { p_user_ids: [userId] }),
+    supabase.rpc("get_private_account_suspensions", { p_user_ids: [userId] }),
   ]);
   if (target.error || !target.data.user || authorization.error || profile.error) throw new Error("Compte utilisateur introuvable.");
-  if (administrator.error || trial.error) throw new Error("Impossible de vérifier l’éligibilité à la notification.");
+  if (administrator.error || access.error) throw new Error("Impossible de vérifier l’éligibilité à la notification.");
   const user = target.data.user;
   if (!user.email) throw new Error("Aucune adresse e-mail n’est disponible pour ce compte.");
-  const trialState = trial.data?.find((row) => row.user_id === userId)?.state;
-  if (!canResendActivationNotification(user, authorization.data, trialState, Boolean(administrator.data))) {
+  if (!canResendActivationNotification(user, authorization.data, Boolean(administrator.data)) || access.data?.[0]?.restricted !== false) {
     throw new Error("Le renvoi de la notification est réservé aux comptes autonomes actifs et non suspendus.");
   }
   await sendApplicationActivationEmail({ email: user.email, firstName: profile.data?.first_name ?? "", lastName: profile.data?.last_name ?? "" });
@@ -394,7 +387,7 @@ export async function getPlatformUsers(requestedPage = 1) {
       effectiveSharedAccess: isCollaborator && validEffectiveShares
         ? { total: effectiveShares.total_count, manager: effectiveShares.manager_count, readOnly: effectiveShares.read_only_count }
         : null,
-      canResendActivationEmail: canResendActivationNotification(user, authorization, trial?.state, isPlatformAdmin),
+      canResendActivationEmail: canResendActivationNotification(user, authorization, isPlatformAdmin),
       canDelete: reasons.size === 0,
       deletionBlockReasons: [...reasons],
     };

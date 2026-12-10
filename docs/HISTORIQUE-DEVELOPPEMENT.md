@@ -18,6 +18,8 @@ Mise à jour du 9 décembre 2026. La chronologie combine les dates de l’[histo
 
 ## Limites des sources
 
+Le 9 décembre 2026, le responsable a abandonné l’ouverture commerciale et confirmé la clôture du compte Stripe. Le 10 décembre, PAT-PERSO-01 a engagé le passage à l’accès privé et gratuit. L’historique des versions, les données métier et les archives techniques des lots précédents sont conservés. Version maintenue à v0.9.8 durant la qualification du candidat.
+
 - Le dépôt commence le 7 août 2026. Les étapes antérieures éventuelles ne sont pas datées ici.
 - Le budget figure dans les sujets à couvrir si disponibles dans les exports. Aucun module Budget autonome n’a été identifié dans l’application ou les migrations examinées.
 - Les rapports détaillés restent à leur emplacement. Le suivi local exclu de Git `docs/stripe/PAT-STRIPE-02G-publication.md` porte les preuves Stripe et documentaires, et `docs/legal/` les travaux juridiques internes.

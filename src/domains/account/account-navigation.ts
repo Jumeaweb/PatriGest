@@ -1,12 +1,9 @@
-export type AccountSection = "profile" | "subscription" | "invoices" | "cancellation" | "data";
+export type AccountSection = "profile" | "data";
 export type AccountProfileView = "profile" | "email" | "security" | "deletion";
 export type AccountView = AccountSection | Exclude<AccountProfileView, "profile">;
 
 export const ACCOUNT_VIEW_ITEMS = [
   { key: "profile", label: "Profil", value: null },
-  { key: "subscription", label: "Abonnement", value: "abonnement" },
-  { key: "invoices", label: "Factures", value: "factures" },
-  { key: "cancellation", label: "Résiliation", value: "resiliation" },
   { key: "data", label: "Mes données", value: "donnees" },
 ] as const satisfies ReadonlyArray<{ key: AccountSection; label: string; value: string | null }>;
 

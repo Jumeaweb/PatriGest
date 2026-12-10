@@ -1,5 +1,13 @@
 # PatriGest — État du projet
 
+## Orientation courante — 10 décembre 2026
+
+Le 9 décembre, le responsable a abandonné la commercialisation et engagé la cessation de l’activité de Jumeaweb. PatriGest reste en v0.9.8 et passe à un usage personnel, privé et gratuit, avec le compte réel, les collaborateurs invités et les utilisateurs autonomes explicitement autorisés. Le responsable confirme la clôture du compte Stripe, les indicateurs Stripe Test et Live fermés, le redéploiement et la consultation des dossiers. Il confirme l’arrêt, sans suppression, des tâches Supabase de reprise Stripe Test et de cycle de vie.
+
+PAT-PERSO-01 prépare l’accès privé, la gestion administrative des invitations et suspensions et la neutralisation des effets commerciaux. La migration et le candidat sont locaux. La recette après publication reste à effectuer. PAT-PERSO-02 traitera séparément les données fictives et les intégrations inutilisées. Les mentions d’édition, le contact et la confidentialité restent à adapter à la situation administrative. Voir [la feuille de route](02-roadmap.md).
+
+## Situation commerciale archivée — 9 décembre 2026
+
 **Situation au 9 décembre 2026. Version publiée v0.9.8, « Préparation de la commercialisation et gestion avancée des abonnements ». Chantier courant PAT-STRIPE-09B, juridique et commercial.** PatriGest aide les particuliers à gérer le patrimoine d’une personne protégée et à préparer leurs comptes de gestion. La version v1.0.0 marquera l’ouverture commerciale après autorisation explicite.
 
 ## Référence et environnements

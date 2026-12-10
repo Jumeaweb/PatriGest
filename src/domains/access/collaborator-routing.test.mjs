@@ -75,7 +75,7 @@ function loadModule(path, imports) {
 }
 
 function harness({ role = "manager", intent = "collaborator", status = "pending", invitation = {}, includeInvitation = true } = {}) {
-  const state = { session: false, confirmed: false, commercialRestricted: null, trialRestricted: false, shares: [], mutations: [] };
+  const state = { session: false, confirmed: false, suspended: false, shares: [], mutations: [] };
   const authorization = { user_id: userId, status, registration_intent: intent, account_mode: null };
   const invite = {
     id: invitationId, token_hash: hash, role, email, protected_person_id: dossierId, invited_by: null,
@@ -110,10 +110,8 @@ function harness({ role = "manager", intent = "collaborator", status = "pending"
       admin: { getUserById: async () => ({ data: { user: { email, email_confirmed_at: state.confirmed ? "confirmed" : null } }, error: null }) },
     },
     async rpc(name, args) {
-      if (name === "get_current_account_trial_state") return { data: [{ enforcement_enabled: state.trialRestricted, state: "suspended" }] };
-      if (name === "current_commercial_access_restricted") return { data: state.commercialRestricted };
+      if (name === "get_private_application_access") return { data: state.suspended ? "suspended" : authorization.status };
       state.mutations.push(name);
-      if (name === "complete_own_autonomous_trial_registration") return { error: null };
       assert.equal(name, "accept_protected_person_invitation");
       if (!includeInvitation || !state.session || !state.confirmed || invite.email !== email ||
           args.p_token_hash !== hash || getDossierInvitationStatus(invite) !== "pending") {
@@ -176,7 +174,7 @@ function harness({ role = "manager", intent = "collaborator", status = "pending"
       if (url.pathname === `/invitation/${token}`) {
         return { html: renderToStaticMarkup(await direct({ params: Promise.resolve({ token }) })) };
       }
-      return { allowed: true, status: response.status };
+      return { allowed: response.ok, status: response.status };
     } catch (error) {
       if (error instanceof RedirectTo) return { redirect: error.path };
       throw error;
@@ -225,7 +223,11 @@ test("une session collaborateur en attente sort de l'écran d'attente sans boucl
   for (const route of [
     dossierPath, "/invitations/autre", "/api/dossiers/fixture/comptes/account/releves/statement",
     "/api/dossiers/fixture/operations/transaction/justificatif", "/api/dossiers/fixture/comptes-de-gestion/report/document",
-  ]) assert.equal((await flow.render(route)).redirect, "/acces-en-attente", route);
+  ]) {
+    const result = await flow.render(route);
+    if (route.startsWith("/api/")) assert.equal(result.status, 403, route);
+    else assert.equal(result.redirect, "/acces-en-attente", route);
+  }
 });
 
 test("une session absente ou expirée conserve la destination et l'invitation d'origine propose la connexion", async () => {
@@ -240,11 +242,11 @@ test("une session absente ou expirée conserve la destination et l'invitation d'
   assert.deepEqual(flow.state.mutations, []);
 });
 
-test("l’accès public à la résiliation revient à la rubrique authentifiée après connexion", async () => {
+test("une ancienne URL commerciale conserve le contrôle de connexion", async () => {
   const flow = harness();
   assert.equal((await flow.render("/resilier-mon-abonnement")).allowed, true);
   assert.equal((await flow.render("/parametres/compte?vue=resiliation&next=https://exemple.invalid")).redirect,
-    "/connexion?next=%2Fparametres%2Fcompte%3Fvue%3Dresiliation");
+    "/connexion");
   assert.equal((await flow.render("/parametres/compte?vue=profil")).redirect, "/connexion");
   assert.deepEqual(flow.state.mutations, []);
 });
@@ -278,20 +280,17 @@ test("une session authentifiée sans adresse confirmée ne retrouve aucun partag
   assert.deepEqual(flow.state.mutations, []);
 });
 
-test("l'inscription autonome reste en validation et les accès existants des comptes suspendus sont préservés", async () => {
+test("un autonome en attente ou suspendu ne peut pas accéder aux fonctions privées", async () => {
   const pending = harness({ intent: "autonomous", includeInvitation: false });
   assert.equal(await pending.confirm(), "/acces-en-attente");
   assert.match((await pending.render("/acces-en-attente")).html, /Votre inscription est en cours de validation/);
-  assert.deepEqual(pending.state.mutations, ["complete_own_autonomous_trial_registration"]);
+  assert.deepEqual(pending.state.mutations, []);
   const suspended = harness({ intent: "autonomous", status: "active", includeInvitation: false });
   suspended.state.session = suspended.state.confirmed = true;
-  suspended.state.commercialRestricted = true;
-  for (const path of ["/mon-compte", "/parametres/compte", "/parametres/compte?vue=abonnement"]) {
-    assert.equal((await suspended.render(path)).allowed, true, path);
+  suspended.state.suspended = true;
+  for (const path of [dossierPath, "/mon-compte", "/invitations"]) {
+    assert.equal((await suspended.render(path)).redirect, "/acces-en-attente", path);
   }
-  assert.equal((await suspended.render(dossierPath)).redirect, "/parametres/compte?vue=abonnement");
-  suspended.state.commercialRestricted = null;
-  suspended.state.trialRestricted = true;
-  assert.equal((await suspended.render("/parametres/compte?vue=abonnement")).allowed, true);
-  assert.equal((await suspended.render(dossierPath)).redirect, "/parametres/compte?vue=abonnement");
+  assert.match((await suspended.render("/acces-en-attente")).html, /Accès suspendu/);
+  assert.equal((await suspended.render("/api/dossiers/fixture")).status, 403);
 });

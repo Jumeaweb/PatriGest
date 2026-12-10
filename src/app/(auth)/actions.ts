@@ -1,6 +1,7 @@
 "use server";
 
 import { redirect } from "next/navigation";
+import { createHash } from "node:crypto";
 import { cookies } from "next/headers";
 import { z } from "zod";
 import { getAuthErrorMessage } from "@/lib/auth/errors";
@@ -18,10 +19,8 @@ import {
 import { shouldRecoverInvitedAuthAccount } from "@/lib/auth/invited-signup-recovery";
 import type { AuthActionState } from "@/lib/auth/state";
 import { createClient } from "@/lib/supabase/server";
-import { markSignupInvitationUsed, validateSignupInvitation } from "@/domains/access/actions";
+import { validateSignupInvitation } from "@/domains/access/actions";
 import { getInvitationPreview, hasRecoverableDossierInvitations } from "@/domains/access/services";
-import { recordAccountTrialTermsAcceptance } from "@/domains/trials/services";
-import { ACCOUNT_TRIAL_TERMS_VERSION } from "@/domains/trials/constants";
 import { trySendPendingRegistrationNotification } from "@/domains/administration/services/registration-review-notification-service";
 
 const emailSchema = z.email("Saisissez une adresse email valide.").trim();
@@ -33,7 +32,6 @@ const signupSchema = z.object({
   lastName: z.string("Saisissez votre nom.").trim().min(1, "Saisissez votre nom.").max(80, "Le nom ne peut pas dépasser 80 caractères."),
   password: passwordSchema,
   passwordConfirmation: z.string("Confirmez votre mot de passe."),
-  trialTermsAccepted: z.string("Acceptez les conditions de l’essai gratuit pour poursuivre.").optional(),
 }).refine((data) => data.password === data.passwordConfirmation, {
   message: "Les mots de passe ne correspondent pas.",
   path: ["passwordConfirmation"],
@@ -71,14 +69,6 @@ export async function loginAction(_state: AuthActionState, formData: FormData): 
   if (error) {
     return { status: "error", message: getAuthErrorMessage(error, "Connexion impossible. Vérifiez vos informations et réessayez.") };
   }
-  // Une confirmation d'e-mail ou une panne transitoire peut avoir interrompu
-  // l'enregistrement initial du consentement. La RPC ne peut réparer que le
-  // propre parcours autonome, après authentification et confirmation de l'e-mail.
-  await supabase.rpc("complete_own_autonomous_trial_registration").then(({ error: completionError }) => {
-    if (completionError && completionError.code !== "P4T08") {
-      console.error("[PatriGest] Reprise d'inscription autonome indisponible", { code: completionError.code });
-    }
-  });
   if (data.user) await trySendPendingRegistrationNotification(data.user.id);
   const requestedNext = typeof formData.get("next") === "string" ? String(formData.get("next")) : null;
   const safeNext = getSafeNextPath(requestedNext, "");
@@ -96,29 +86,19 @@ export async function loginAction(_state: AuthActionState, formData: FormData): 
 }
 
 export async function signupAction(_state: AuthActionState, formData: FormData): Promise<AuthActionState> {
-  const invitationTokenValue = formData.get("invitationToken");
-  const hasInvitation = typeof invitationTokenValue === "string" && invitationTokenValue.length > 0;
-  const invitationToken = hasInvitation ? z.string().min(32).safeParse(invitationTokenValue) : null;
-  if (invitationToken && !invitationToken.success) return { status: "error", message: "Cette invitation est invalide ou a expiré." };
-  const invitation = invitationToken?.success ? await validateSignupInvitation(invitationToken.data) : null;
-  if (hasInvitation && !invitation) return { status: "error", message: "Cette invitation est invalide ou a expiré." };
-  const registrationIntent = invitation?.kind === "dossier" ? "collaborator" : "autonomous";
+  const invitationToken = z.string().min(32).max(128).safeParse(formData.get("invitationToken"));
+  if (!invitationToken.success) return { status: "error", message: "Une invitation valide est nécessaire pour créer un compte." };
+  const invitation = await validateSignupInvitation(invitationToken.data);
+  if (!invitation) return { status: "error", message: "Cette invitation est invalide ou a expiré." };
+  const registrationIntent = invitation.kind === "dossier" ? "collaborator" : "autonomous";
   const parsed = signupSchema.safeParse({
     email: formData.get("email"),
     firstName: formData.get("firstName"),
     lastName: formData.get("lastName"),
     password: formData.get("password"),
     passwordConfirmation: formData.get("passwordConfirmation"),
-    trialTermsAccepted: formData.get("trialTermsAccepted") ?? undefined,
   });
   if (!parsed.success) return validationError(parsed.error);
-  if (registrationIntent === "autonomous" && parsed.data.trialTermsAccepted !== "on") {
-    return {
-      status: "error",
-      message: "Vérifiez les informations saisies.",
-      fieldErrors: { trialTermsAccepted: ["Acceptez les conditions de l’essai gratuit pour poursuivre."] },
-    };
-  }
   const normalizedEmail = parsed.data.email.toLowerCase();
   if (invitation && parsed.data.email.toLowerCase() !== invitation.email.toLowerCase()) return { status: "error", message: "Utilisez l’adresse email associée à cette invitation." };
 
@@ -133,10 +113,7 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
         first_name: parsed.data.firstName,
         last_name: parsed.data.lastName,
         patrigest_registration_intent: registrationIntent,
-        ...(registrationIntent === "autonomous" ? {
-          patrigest_trial_terms_accepted: true,
-          patrigest_trial_terms_version: ACCOUNT_TRIAL_TERMS_VERSION,
-        } : {}),
+        patrigest_signup_proof: createHash("sha256").update(invitationToken.data).digest("hex"),
       },
     },
   });
@@ -163,21 +140,10 @@ export async function signupAction(_state: AuthActionState, formData: FormData):
   if (error) {
     return { status: "error", message: getAuthErrorMessage(error, "Impossible de créer le compte. Réessayez dans quelques instants.") };
   }
-  const accountWasCreated = Boolean(signupData.user?.identities?.length);
-  if (accountWasCreated && signupData.user && registrationIntent === "autonomous") {
-    try {
-      await recordAccountTrialTermsAcceptance(signupData.user.id);
-    } catch {
-      // Le compte Auth existe déjà : le callback authentifié reprendra
-      // l'enregistrement après confirmation de l'adresse, sans second compte.
-      console.error("[PatriGest] Consentement d'essai à reprendre après confirmation");
-    }
-  }
-  if (accountWasCreated && invitation?.kind === "account" && invitationToken?.success) await markSignupInvitationUsed(invitationToken.data);
   return {
     status: "success",
     message: registrationIntent === "autonomous"
-      ? "Confirmez votre adresse e-mail. Jumeaweb examinera ensuite votre inscription et vos 30 jours d’essai commenceront lors de l’activation."
+      ? "Confirmez votre adresse e-mail. L’administrateur pourra ensuite activer votre accès."
       : "Confirmez votre adresse e-mail pour poursuivre l’acceptation de votre invitation.",
     email: normalizedEmail,
   };

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
-import { ClipboardList, CreditCard, FolderOpen, History, LayoutDashboard, LayoutGrid, LogOut, Megaphone, Menu, Scale, ServerCog, Settings, ShieldCheck, UserRound, Users, WalletCards, X, type LucideIcon } from "lucide-react";
+import { ClipboardList, FolderOpen, History, LayoutDashboard, LayoutGrid, LogOut, Megaphone, Menu, Scale, ServerCog, Settings, ShieldCheck, UserRound, Users, WalletCards, X, type LucideIcon } from "lucide-react";
 import { logoutAction } from "@/app/(auth)/actions";
 import { AppConfirmDialog } from "@/components/ui/app-confirm-dialog";
 import { APP_NAME, APP_VERSION } from "@/lib/app";
@@ -14,7 +14,7 @@ export type DossierSection = "dashboard" | "patrimony" | "overview" | "accounts"
 export type PrivateDossierContext = { id: string; name: string; current: DossierSection; accessRole?: "owner" | "manager" | "read_only" };
 type NavigationItem = { label: string; href: string; icon: LucideIcon; active: boolean; count?: number; countLabel?: string };
 
-export function PrivateNavigation({ current, dossier, isPlatformAdmin = false, paymentIncidentCount, infrastructureCount }: { current: PrivateSection; dossier?: PrivateDossierContext; isPlatformAdmin?: boolean; paymentIncidentCount?: number; infrastructureCount?: number }) {
+export function PrivateNavigation({ current, dossier, isPlatformAdmin = false }: { current: PrivateSection; dossier?: PrivateDossierContext; isPlatformAdmin?: boolean }) {
   const [open, setOpen] = useState(false);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -24,8 +24,7 @@ export function PrivateNavigation({ current, dossier, isPlatformAdmin = false, p
     { label: "Inscriptions à valider", href: "/administration/demandes", icon: ShieldCheck, active: current === "administration-requests" },
     { label: "Comptes utilisateurs", href: "/administration/utilisateurs", icon: Users, active: current === "administration-users" },
     { label: "Communication utilisateurs", href: "/administration/communication", icon: Megaphone, active: current === "administration-communications" },
-    { label: "Incidents de paiement", href: "/administration/incidents-paiement", icon: CreditCard, active: current === "administration-payment-incidents", count: paymentIncidentCount },
-    { label: "Infrastructure", href: "/administration/infrastructure", icon: ServerCog, active: current === "administration-infrastructure", count: infrastructureCount, countLabel: "anomalies techniques à examiner" },
+    { label: "Infrastructure", href: "/administration/infrastructure", icon: ServerCog, active: current === "administration-infrastructure" },
   ] : [
     { label: "Tableau de bord", href: "/tableau-de-bord", icon: LayoutDashboard, active: current === "dashboard" },
     { label: "Dossiers", href: "/dossiers", icon: FolderOpen, active: current === "dossiers" && !dossier },

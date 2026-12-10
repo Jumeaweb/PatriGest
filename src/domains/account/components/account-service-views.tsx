@@ -192,7 +192,7 @@ export function AccountDataView() {
         <Clock3 aria-hidden="true" className="mt-0.5 shrink-0 text-brand-accent" size={19} />
         <div><h3 className="text-sm font-bold">Export ZIP à venir</h3><p className="mt-1 text-sm leading-6 text-[#64748B]">Lorsqu’il sera disponible, l’export permettra de récupérer les données auxquelles vous êtes autorisé à accéder ainsi que les documents associés disponibles.</p></div>
       </div>
-      <p className="mt-3 border-t border-[#E2E8F0] pt-3 text-xs font-semibold text-[#475569]">L’export sera inclus sans supplément dans tous les forfaits.</p>
+      <p className="mt-3 border-t border-[#E2E8F0] pt-3 text-xs font-semibold text-[#475569]">L’export est prévu pour les utilisateurs autorisés à accéder aux données concernées.</p>
     </div>
     <p className="mt-4 text-xs leading-5 text-[#64748B]">L’export réel et ses contrôles de sécurité seront implémentés dans le lot PAT-EXPORT-01. Aucun téléchargement n’est proposé à ce stade.</p>
   </AccountServicePanel>;

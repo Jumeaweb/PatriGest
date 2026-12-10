@@ -3,27 +3,14 @@ import { Mail, ShieldCheck, Trash2, UserRound } from "lucide-react";
 import type { Metadata } from "next";
 import { PrivateShell } from "@/components/layout/private-shell";
 import { AppBreadcrumb } from "@/components/ui/app-breadcrumb";
-import { getPrivateAccessContext } from "@/domains/administration/services/private-access-context";
-import {
-  shouldLoadOwnedDossierCapacity,
-  type AccountDossierCapacityResult,
-} from "@/domains/account/account-dossier-capacity";
 import { getAccountView, isAccountProfileView } from "@/domains/account/account-navigation";
 import { AccountDeletionForm } from "@/domains/account/components/account-deletion-form";
 import { AccountNavigation, AccountProfileNavigation } from "@/domains/account/components/account-navigation";
-import { AccountCancellationView, AccountDataView, AccountInvoicesView, AccountSubscriptionView } from "@/domains/account/components/account-service-views";
+import { AccountDataView } from "@/domains/account/components/account-service-views";
 import { EmailForm } from "@/domains/account/components/email-form";
 import { PasswordForm } from "@/domains/account/components/password-form";
 import { ProfileForm } from "@/domains/account/components/profile-form";
 import { getAccountData } from "@/domains/account/services";
-import { getCheckoutPanel } from "@/domains/subscriptions/checkout-service";
-import { getBillingAccount, getBillingInvoices } from "@/domains/subscriptions/billing-account-service";
-import { getOwnedDossierCapacity, getOwnedDossierQuotaGate } from "@/domains/subscriptions/services";
-import { DossierCapacityServiceError } from "@/domains/subscriptions/dossier-capacity";
-import { getCurrentAccountTrialState } from "@/domains/trials/services";
-import { getSubscriptionLifecycle } from "@/domains/subscriptions/subscription-lifecycle-service";
-import { SubscriptionLifecycleNotice } from "@/domains/account/components/subscription-lifecycle-notice";
-import { isAccountTrialRestricted } from "@/domains/trials/trial-state";
 
 export const metadata: Metadata = { title: "Mon compte" };
 export const dynamic = "force-dynamic";
@@ -33,38 +20,9 @@ export default async function AccountPage({
 }: {
   searchParams: Promise<{ vue?: string | string[]; checkout?: string | string[]; attempt?: string | string[] }>;
 }) {
-  const query = await searchParams;
-  const trialState = await getCurrentAccountTrialState();
-  const trialRestricted = trialState.enforcementEnabled && isAccountTrialRestricted(trialState.state);
-  const requested = getAccountView(query.vue);
-  const current = trialRestricted && requested !== "invoices" && requested !== "cancellation" ? "subscription" : requested;
+  const current = getAccountView((await searchParams).vue);
   const currentProfileView = isAccountProfileView(current) ? current : null;
-  const [account, accessContext, checkout, billing, invoices, lifecycle] = await Promise.all([
-    getAccountData(),
-    current === "subscription" ? getPrivateAccessContext() : Promise.resolve(null),
-    current === "subscription" ? getCheckoutPanel(query) : Promise.resolve(null),
-    current === "subscription" || current === "cancellation" ? getBillingAccount() : Promise.resolve(null),
-    current === "invoices" ? getBillingInvoices() : Promise.resolve(null),
-    getSubscriptionLifecycle(),
-  ]);
-  let dossierCapacity: AccountDossierCapacityResult | null = null;
-  const quota = accessContext?.canCreateDossier ? await getOwnedDossierQuotaGate() : null;
-  const commercialAccessSuspended = quota?.block_reason === "account_suspended";
-  const lifecycleSuspensionShown = lifecycle !== null && "state" in lifecycle
-    && ["trial_suspended", "retention", "purge_eligible", "purge_irreversible"].includes(lifecycle.state);
-
-  if (accessContext && shouldLoadOwnedDossierCapacity(accessContext) && !commercialAccessSuspended) {
-    try {
-      dossierCapacity = { status: "ready", capacity: await getOwnedDossierCapacity() };
-    } catch (error) {
-      if (error instanceof DossierCapacityServiceError && error.code === "subscription_missing") {
-        dossierCapacity = { status: "error", message: error.message, reason: "subscription_missing" };
-      } else {
-        console.warn("ACCOUNT_DOSSIER_CAPACITY_READ_FAILED");
-        dossierCapacity = { status: "error" };
-      }
-    }
-  }
+  const account = await getAccountData();
 
   return (
     <PrivateShell current="account">
@@ -73,11 +31,10 @@ export default async function AccountPage({
         <header>
           <p className="text-xs font-bold uppercase tracking-[0.12em] text-[#2563EB]">Espace personnel</p>
           <h1 className="mt-1 font-bold tracking-tight">Mon compte</h1>
-          <p className="mt-1 text-sm text-[#64748B]">Gérez votre profil, votre abonnement, vos factures et vos données personnelles.</p>
+          <p className="mt-1 text-sm text-[#64748B]">Gérez votre profil et vos données personnelles.</p>
         </header>
 
-        <SubscriptionLifecycleNotice lifecycle={lifecycle} onSubscriptionPage={current === "subscription"} />
-        <AccountNavigation current={current} subscriptionOnly={trialRestricted} />
+        <AccountNavigation current={current} />
         {currentProfileView && <AccountProfileNavigation current={currentProfileView} />}
 
         <div className="mt-5">
@@ -129,15 +86,6 @@ export default async function AccountPage({
             </section>
           )}
 
-          {current === "subscription" && <>
-            {commercialAccessSuspended && <p role="status" className="mb-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-              Vos droits sont suspendus. La création et la restauration de dossiers sont indisponibles. Vos dossiers restent conservés.
-            </p>}
-            <AccountSubscriptionView dossierCapacity={dossierCapacity} trialState={trialState} checkout={checkout} billing={billing}
-              lifecycleSuspensionShown={lifecycleSuspensionShown} />
-          </>}
-          {current === "invoices" && <AccountInvoicesView invoices={invoices} />}
-          {current === "cancellation" && <AccountCancellationView billing={billing} />}
           {current === "data" && <AccountDataView />}
         </div>
       </div>

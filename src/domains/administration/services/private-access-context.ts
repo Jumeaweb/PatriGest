@@ -25,6 +25,6 @@ export async function getPrivateAccessContext(): Promise<PrivateAccessContext> {
   return {
     isPlatformAdmin,
     accountMode,
-    canCreateDossier: !isPlatformAdmin && accountMode !== "collaborator",
+    canCreateDossier: !isPlatformAdmin && accountMode === "autonomous",
   };
 }

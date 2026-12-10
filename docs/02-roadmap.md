@@ -1,6 +1,19 @@
 ﻿# PatriGest — Feuille de route
 
-## Feuille de route de référence — 9 décembre 2026
+## Feuille de route de référence — 10 décembre 2026
+
+Depuis la décision du 9 décembre, PatriGest vise un usage personnel, privé et gratuit. La feuille de route commerciale est conservée plus bas comme historique. L’ouverture publique, PAT-LANCEMENT-01 et la v1.0 commerciale sont abandonnés. Les travaux juridiques utiles à l’usage privé restent à adapter.
+
+| Ordre | Chantier | État et dépendances |
+| --- | --- | --- |
+| 1 | PAT-PERSO-01 · Accès privé | Candidat local à qualifier et publier. Fermer l’inscription publique, maintenir les invitations et suspendre les traitements commerciaux. |
+| 2 | PAT-PERSO-02 · Nettoyage ciblé | À réaliser après la recette privée, avec inventaire des données fictives et des dépendances de Stripe, des tâches Cron et des archives. Autorisation distincte pour toute suppression. |
+| 3 | PAT-UX-02 · Ergonomie et navigation | À réaliser sur le parcours privé, en conservant les acquis utiles. |
+| 4 | PAT-EXPORT-01 · Exports CSV et ZIP | À réaliser selon les droits des dossiers, sans dépendance à une offre. |
+| 5 | PAT-INFRA-01 · Sauvegardes et suivi des ressources | À réaliser, notamment la restauration et la surveillance du stockage et des quotas techniques. |
+| 6 | Améliorations métier | À reprendre selon les besoins d’usage, sans calendrier annoncé. |
+
+### Feuille de route commerciale archivée — 9 décembre 2026
 
 Point de départ. PatriGest v0.9.8 est publiée. L’ouverture commerciale reste fermée. Voir [état du projet](ETAT-DU-PROJET.md), [historique](HISTORIQUE-DEVELOPPEMENT.md), [registre des décisions](REGISTRE-DECISIONS.md) et [référentiel commercial v1.0](PAT-COMMERCIALISATION-V1.md).
 

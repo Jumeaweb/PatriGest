@@ -5,14 +5,10 @@ export type StripeMode = "test" | "live";
 type StripeFeature = "CHECKOUT" | "WEBHOOK" | "BILLING" | "TRIAL_SCHEDULE" | "CADENCE" | "ERASURE_REVIEW";
 export const stripeApiVersion = "2026-11-18.endive";
 
-export function stripeModeConfig(mode: StripeMode, feature: StripeFeature, env = process.env) {
-  const prefix = mode === "live" ? "STRIPE_LIVE" : "STRIPE_TEST";
-  const key = env[prefix + "_SECRET_KEY"];
-  const account = env[prefix + "_ACCOUNT_ID"];
-  const validKey = mode === "live" ? /^(sk|rk)_live_[A-Za-z0-9]+$/ : /^(sk|rk)_test_[A-Za-z0-9]+$/;
-  if (env[prefix + "_" + feature + "_ENABLED"] !== "true" || !key || !validKey.test(key)
-    || !account || !/^acct_[A-Za-z0-9]+$/.test(account)) return null;
-  return { mode, key, account };
+export function stripeModeConfig(mode: StripeMode, feature: StripeFeature, env?: NodeJS.ProcessEnv): { mode: StripeMode; key: string; account: string } | null;
+export function stripeModeConfig() {
+  // PAT-PERSO-01. The historical integration is retained with a closed entry point.
+  return null;
 }
 
 export function stripeWebhookSecret(mode: StripeMode, env = process.env) {

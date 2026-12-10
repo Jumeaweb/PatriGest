@@ -1,7 +1,5 @@
-"use client";
-import { useActionState } from "react";
-import { FieldError, SubmitButton } from "@/components/auth/form-controls";
-import { submitAccountRequestAction } from "@/domains/access/actions";
-import { initialAccessState } from "@/domains/access/state";
-export function AccountRequestForm() { const [state, action] = useActionState(submitAccountRequestAction, initialAccessState); return <form action={action} className="space-y-4"><div className="grid gap-4 sm:grid-cols-2"><Field name="firstName" label="Prénom" errors={state.fieldErrors?.firstName} /><Field name="lastName" label="Nom" errors={state.fieldErrors?.lastName} /></div><Field name="email" label="Adresse email" type="email" errors={state.fieldErrors?.email} /><div><label className="auth-label" htmlFor="message">Message <span className="font-normal text-[#94A3B8]">(facultatif)</span></label><textarea className="auth-input min-h-24 resize-y py-2" id="message" name="message" maxLength={1000} /><FieldError messages={state.fieldErrors?.message} /></div>{state.message && <p role="status" className={`rounded-xl px-3 py-2 text-sm ${state.status === "success" ? "bg-green-50 text-green-800" : "bg-red-50 text-red-700"}`}>{state.message}</p>}{state.status !== "success" && <SubmitButton pendingLabel="Envoi…">Envoyer ma demande</SubmitButton>}</form>; }
-function Field({ name, label, type = "text", errors }: { name: string; label: string; type?: string; errors?: string[] }) { return <div><label className="auth-label" htmlFor={name}>{label}</label><input className="auth-input" id={name} name={name} type={type} required /><FieldError messages={errors} /></div>; }
+import Link from "next/link";
+
+export function AccountRequestForm() {
+  return <p>Les inscriptions sont réservées aux personnes invitées. <Link href="/connexion">Se connecter</Link></p>;
+}

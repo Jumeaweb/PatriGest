@@ -4,12 +4,9 @@ import test from "node:test";
 
 import { ACCOUNT_VIEW_ITEMS, getAccountSection, getAccountView, getAccountViewHref } from "./account-navigation.ts";
 
-test("présente les cinq onglets Mon compte dans l’ordre validé", () => {
+test("présente le profil et les données en mode privé", () => {
   assert.deepEqual(ACCOUNT_VIEW_ITEMS.map(({ label }) => label), [
     "Profil",
-    "Abonnement",
-    "Factures",
-    "Résiliation",
     "Mes données",
   ]);
 });
@@ -18,12 +15,11 @@ test("utilise Profil par défaut et refuse les vues inconnues", () => {
   assert.equal(getAccountView(undefined), "profile");
   assert.equal(getAccountView("inconnue"), "profile");
   assert.equal(getAccountView(["email", "suppression"]), "email");
-  assert.equal(getAccountView("abonnement"), "subscription");
-  assert.equal(getAccountView("factures"), "invoices");
-  assert.equal(getAccountView("resiliation"), "cancellation");
+  assert.equal(getAccountView("abonnement"), "profile");
+  assert.equal(getAccountView("factures"), "profile");
+  assert.equal(getAccountView("resiliation"), "profile");
   assert.equal(getAccountView("donnees"), "data");
   for (const view of ["profile", "email", "security", "deletion"]) assert.equal(getAccountSection(view), "profile");
-  assert.equal(getAccountSection("subscription"), "subscription");
 });
 
 test("construit les destinations canoniques de chaque vue", () => {
@@ -31,27 +27,13 @@ test("construit les destinations canoniques de chaque vue", () => {
   assert.equal(getAccountViewHref("email"), "/parametres/compte?vue=email");
   assert.equal(getAccountViewHref("security"), "/parametres/compte?vue=securite");
   assert.equal(getAccountViewHref("deletion"), "/parametres/compte?vue=suppression");
-  assert.equal(getAccountViewHref("subscription"), "/parametres/compte?vue=abonnement");
-  assert.equal(getAccountViewHref("invoices"), "/parametres/compte?vue=factures");
-  assert.equal(getAccountViewHref("cancellation"), "/parametres/compte?vue=resiliation");
   assert.equal(getAccountViewHref("data"), "/parametres/compte?vue=donnees");
 });
 
-test("limite un compte suspendu aux vues Abonnement, Factures et Résiliation", () => {
+test("Mon compte conserve les réglages privés et ne charge aucun service de facturation", () => {
   const page = readFileSync(new URL("../../app/parametres/compte/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /trialState\.enforcementEnabled && isAccountTrialRestricted/);
-  assert.match(page, /const requested = getAccountView\(query\.vue\)/);
-  assert.match(page, /trialRestricted && requested !== "invoices" && requested !== "cancellation" \? "subscription" : requested/);
-  assert.match(page, /<AccountNavigation current=\{current\} subscriptionOnly=\{trialRestricted\} \/>/);
-  assert.match(page, /current === "profile"/);
-  assert.match(page, /current === "email"/);
-  assert.match(page, /current === "security"/);
-  assert.match(page, /current === "deletion"/);
-  assert.match(page, /current === "subscription"/);
-  assert.match(page, /current === "invoices"/);
-  assert.match(page, /current === "cancellation"/);
-  assert.match(page, /current === "data"/);
-  assert.doesNotMatch(page, /isPlatformAdmin\s*\?\s*<AccountNavigation/);
+  for (const view of ["profile", "email", "security", "deletion", "data"]) assert.ok(page.includes('current === "' + view + '"'));
+  assert.doesNotMatch(page, /getBilling|TrialState|SubscriptionLifecycleNotice|AccountSubscriptionView/);
 });
 
 test("conserve les réglages existants dans Profil et une navigation horizontale accessible", () => {
@@ -76,7 +58,7 @@ test("les futurs services restent informatifs et réutilisent la tarification ce
   assert.match(views, /Aucune facture disponible/);
   assert.match(views, /Aucune action de résiliation n’est nécessaire ou possible actuellement/);
   assert.match(views, /Export ZIP à venir/);
-  assert.match(views, /inclus sans supplément dans tous les forfaits/);
+  assert.match(views, /utilisateurs autorisés à accéder aux données/);
   assert.match(views, /PAT-EXPORT-01/);
   assert.doesNotMatch(views, /Résilier maintenant|date de renouvellement :|Visa|Mastercard/i);
 });

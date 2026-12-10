@@ -51,10 +51,9 @@ export default function Home() {
               <h1 id="hero-title" className="text-3xl font-bold tracking-tight sm:text-4xl lg:text-5xl lg:leading-[1.08]">Gérez chaque dossier de personne protégée plus simplement</h1>
               <p className="mt-5 max-w-xl text-base leading-7 text-[#64748B] sm:text-lg">Centralisez les informations, les comptes, les opérations et les justificatifs, suivez le patrimoine et préparez le compte de gestion dans un même espace.</p>
               <div className="mt-7 flex flex-col items-stretch gap-3 sm:flex-row sm:items-center">
-                <Link className="button button-primary" href="/inscription">Créer un compte</Link>
                 <a className="button button-secondary" href="#comment-ca-marche">Découvrir le fonctionnement</a>
               </div>
-              <p className="mt-3 text-xs font-medium text-[#64748B]">Créez votre compte · L’accès est activé après validation</p>
+              <p className="mt-3 text-xs font-medium text-[#64748B]">Application privée et gratuite · Accès sur invitation et autorisation</p>
               <p className="mt-6 flex items-center gap-2 text-sm font-semibold text-[#475569]"><Check aria-hidden="true" className="shrink-0 text-[#16A34A]" size={17} />{APP_SLOGAN}</p>
             </div>
             <HeroDashboardPreview />
@@ -116,7 +115,7 @@ export default function Home() {
             <CalendarRange aria-hidden="true" className="mx-auto text-blue-300" size={30} />
             <h2 id="final-cta-title" className="mx-auto mt-4 max-w-2xl text-2xl font-bold tracking-tight sm:text-3xl">Une gestion plus simple commence par un dossier bien organisé</h2>
             <p className="mx-auto mt-3 max-w-2xl leading-7 text-slate-300">Centralisez les informations utiles et retrouvez-les au moment de suivre le patrimoine ou de préparer le compte de gestion.</p>
-            <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row"><Link className="button button-primary" href="/inscription">Créer un compte</Link><Link className="button border border-slate-600 bg-slate-800 text-white hover:bg-slate-700" href="/connexion">Se connecter</Link></div>
+            <div className="mt-7 flex flex-col justify-center gap-3 sm:flex-row"><Link className="button border border-slate-600 bg-slate-800 text-white hover:bg-slate-700" href="/connexion">Se connecter</Link></div>
             <p className="mt-3 text-xs text-slate-400">L’accès est activé après validation.</p>
           </div>
         </section>

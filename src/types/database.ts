@@ -203,8 +203,8 @@ export type Database = {
         Relationships: [];
       };
       account_requests: {
-        Row: { id: string; email: string; first_name: string; last_name: string; message: string | null; status: AccountRequestStatus; invitation_token_hash: string | null; invitation_expires_at: string | null; invitation_used_at: string | null; created_at: string; reviewed_at: string | null; reviewed_by: string | null };
-        Insert: { id?: string; email: string; first_name: string; last_name: string; message?: string | null; status?: AccountRequestStatus; invitation_token_hash?: string | null; invitation_expires_at?: string | null; invitation_used_at?: string | null; created_at?: string; reviewed_at?: string | null; reviewed_by?: string | null };
+        Row: { id: string; email: string; first_name: string; last_name: string; message: string | null; status: AccountRequestStatus; private_invitation: boolean; invitation_token_hash: string | null; invitation_expires_at: string | null; invitation_used_at: string | null; created_at: string; reviewed_at: string | null; reviewed_by: string | null };
+        Insert: { id?: string; email: string; first_name: string; last_name: string; message?: string | null; status?: AccountRequestStatus; private_invitation?: boolean; invitation_token_hash?: string | null; invitation_expires_at?: string | null; invitation_used_at?: string | null; created_at?: string; reviewed_at?: string | null; reviewed_by?: string | null };
         Update: Partial<Database["public"]["Tables"]["account_requests"]["Insert"]>;
         Relationships: [];
       };
@@ -470,6 +470,9 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      get_private_application_access: { Args: Record<string, never>; Returns: "active" | "pending" | "suspended" | "denied" };
+      set_private_account_suspension: { Args: { p_user_id: string; p_suspended: boolean; p_reason: string }; Returns: undefined };
+      get_private_account_suspensions: { Args: { p_user_ids: string[] }; Returns: { user_id: string; suspended: boolean; restricted: boolean; reason: string | null; occurred_at: string | null }[] };
       is_platform_admin: { Args: Record<string, never>; Returns: boolean };
       is_application_user_active: { Args: Record<string, never>; Returns: boolean };
       current_commercial_access_restricted: { Args: Record<string, never>; Returns: boolean | null };

@@ -1,5 +1,15 @@
 # PatriGest — Registre des décisions
 
+## Décisions applicables à l’usage privé — 9 décembre 2026
+
+| ID | Décision validée | Conséquence |
+| --- | --- | --- |
+| DEC-PERSO-01 | Abandon définitif de la commercialisation, cessation d’activité de Jumeaweb engagée et clôture de Stripe. | Remplace DEC-VENTE-01 et la perspective d’ouverture v1.0. Les offres, tarifs, essais et parcours de paiement constituent désormais un historique. |
+| DEC-PERSO-02 | Usage gratuit, sur invitation pour les collaborateurs et sur autorisation administrative pour les autonomes. | Aucun droit commercial, quota commercial ou échéance d’essai. Conserver les rôles, l’isolation, les dossiers archivés et la suspension administrative motivée. |
+| DEC-PERSO-03 | Conserver les archives et configurations historiques durant la transition. | Réserver à PAT-PERSO-02 le nettoyage inventorié et autorisé. Adapter séparément les informations juridiques à l’usage privé et à la cessation. |
+
+## Décisions antérieures et références historiques
+
 Mise à jour du 9 décembre 2026. Les identifiants de ce registre servent à retrouver une décision. Les noms de chantier et numéros d’arbitrage restent ceux des sources. Les dates renvoient à la validation connue ou à la consolidation qui la rapporte.
 
 Sources. [Référentiel commercial du 5 décembre](PAT-COMMERCIALISATION-V1.md), [historique](HISTORIQUE-DEVELOPPEMENT.md), [qualification Stripe 09A](PAT-STRIPE-09A.md) et référentiel juridique interne du 8 décembre, `docs/legal/PAT-STRIPE-09B-referentiel.md` (local, exclu de Git).

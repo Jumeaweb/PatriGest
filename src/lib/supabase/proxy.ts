@@ -7,7 +7,6 @@ import {
   isStripeScheduledRecovery,
   isSubscriptionLifecycleCron,
   isLifecycleErasureCron,
-  isSuspendedApplicationRoute,
   requiresApplicationAccess,
   requiresBusinessRedirectForAdministrator,
 } from "./proxy-route-policy";
@@ -56,51 +55,24 @@ export async function updateSession(request: NextRequest) {
     loginUrl.pathname = "/connexion";
     loginUrl.search = "";
     if (isInvitationRecoveryRoute) loginUrl.searchParams.set("next", "/invitations");
-    if (pathname === "/parametres/compte" && request.nextUrl.searchParams.get("vue") === "resiliation") {
-      loginUrl.searchParams.set("next", "/parametres/compte?vue=resiliation");
-    }
     return NextResponse.redirect(loginUrl);
   }
 
   if (data?.claims) {
     const userId = data.claims.sub;
     const requiresAuthorizedAccess = requiresApplicationAccess(pathname, true);
-    const [{ data: administrator }, { data: authorization }, trialStateResult, businessAccessResult] = await Promise.all([
+    const [{ data: administrator }, access] = await Promise.all([
       supabase.from("platform_administrators").select("user_id").eq("user_id", userId).maybeSingle(),
-      supabase.from("application_user_authorizations").select("status").eq("user_id", userId).maybeSingle(),
-      supabase.rpc("get_current_account_trial_state"),
-      supabase.rpc("current_commercial_access_restricted"),
+      supabase.rpc("get_private_application_access"),
     ]);
-    const hasApplicationAccess = Boolean(administrator) || authorization?.status === "active";
+    const hasApplicationAccess = access.data === "active";
 
-    if (requiresAuthorizedAccess && !hasApplicationAccess && !isInvitationRecoveryRoute) {
+    if (requiresAuthorizedAccess && !hasApplicationAccess && !(isInvitationRecoveryRoute && access.data === "pending")) {
+      if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Accès refusé." }, { status: 403 });
       const waitingUrl = request.nextUrl.clone();
       waitingUrl.pathname = "/acces-en-attente";
       waitingUrl.search = "";
       return NextResponse.redirect(waitingUrl);
-    }
-
-    const trialState = trialStateResult.data?.[0];
-    const trialRestricted = !administrator
-      && trialState?.enforcement_enabled === true
-      && (trialState.state === "suspended" || trialState.state === "deletion_due");
-    const restrictedRoute = !administrator && isSuspendedApplicationRoute(
-      pathname,
-      request.nextUrl.searchParams.get("vue"),
-      businessAccessResult.data ?? null,
-      trialRestricted,
-    );
-    if (requiresAuthorizedAccess && restrictedRoute) {
-      if (pathname.startsWith("/api")) {
-        return NextResponse.json(
-          { error: "L’accès métier est suspendu. Consultez votre abonnement." },
-          { status: 403 },
-        );
-      }
-      const subscriptionUrl = request.nextUrl.clone();
-      subscriptionUrl.pathname = "/parametres/compte";
-      subscriptionUrl.search = "?vue=abonnement";
-      return NextResponse.redirect(subscriptionUrl);
     }
 
     if (isAccessWaitingRoute && hasApplicationAccess) {

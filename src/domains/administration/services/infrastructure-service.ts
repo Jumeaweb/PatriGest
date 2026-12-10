@@ -40,9 +40,6 @@ export const getBillingOperationsHealth = cache(async () => {
 
 export async function getInfrastructureDashboard() {
   await getInfrastructureAdministrator();
-  const [results, health] = await Promise.all([
-    getCachedInfrastructureStatuses(),
-    getBillingOperationsHealth(),
-  ]);
-  return { results, health, executorEnabled: process.env.LIFECYCLE_ERASURE_EXECUTOR_ENABLED === "true" };
+  return { results: await getCachedInfrastructureStatuses() };
+
 }
