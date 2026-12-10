@@ -26,7 +26,7 @@ Le 10 décembre 2026, après publication de `ba83b69`, PAT-PERSO-02B3 a effacé 
 
 PAT-PERSO-02C a retiré les intégrations Stripe, les traitements commerciaux résiduels et leur SDK. Publication sur `8782f71`, Vercel Production Ready. Le responsable a validé le retrait des 20 variables Vercel, des deux jobs Cron et des deux secrets Vault, puis la recette finale à 14/14. Les historiques et protections du mode privé ont été vérifiés. PAT-PERSO est clôturé en v0.9.8. [Bilan](PAT-PERSO-02C.md#clôture-technique--10-décembre-2026)
 
-PAT-RELEASE-099 prépare la v0.9.9, « Réorientation vers un usage personnel et privé », avec une entrée commune aux historiques public et privé datée du 10 décembre 2026. Le déploiement et le tag restent à réaliser. [Historique applicatif](../src/lib/releases.ts)
+PAT-RELEASE-099 est clôturé. PatriGest v0.9.9, « Réorientation vers un usage personnel et privé », a été publiée le 10 décembre 2026 sur `22bee71`. Le tag annoté officiel `v0.9.9` est publié sur GitHub et concorde avec le tag local. Le responsable confirme Vercel Production Ready, les tests techniques à 24/24 et la recette de production à 10/10. Les 144 migrations restent inchangées. PAT-UX-02 est le prochain chantier. [Historique applicatif](../src/lib/releases.ts)
 
 Le 9 décembre 2026, le responsable a abandonné l’ouverture commerciale et confirmé la clôture du compte Stripe. Le 10 décembre, PAT-PERSO-01 a engagé le passage à l’accès privé et gratuit. L’historique des versions, les données métier et les archives techniques des lots précédents sont conservés. Version maintenue à v0.9.8 durant la qualification du candidat.
 
