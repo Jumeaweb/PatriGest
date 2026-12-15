@@ -10,19 +10,28 @@ import type { BankStatementReservationClient } from "./bank-statement-durable-re
 const reservationSchema = z.object({ id: z.uuid(), storage_path: z.string(), state: z.enum(["reserved", "published", "retired"]) });
 const rowsSchema = z.array(z.object({ storage_path: z.string() }));
 
-export async function cleanRetiredBankStatementFiles(statementId: string) {
+export async function cleanRetiredBankStatementFiles(statementId: string, candidatePath?: string) {
   try {
     const admin = createAdminClient();
     const result = await (admin as unknown as BankStatementReservationClient).rpc("list_retired_bank_statement_files", { p_statement: statementId });
     const rows = rowsSchema.safeParse(result.data);
     if (result.error || !rows.success) throw new Error("list");
     for (const row of rows.data) {
+      if (candidatePath && row.storage_path !== candidatePath) continue;
       const removed = await admin.storage.from("bank-statements").remove([row.storage_path]);
       if (removed.error) throw new Error("remove");
     }
   } catch {
     console.error("BANK_STATEMENT_RETIREMENT_PENDING", { statementId });
   }
+}
+
+export async function retireExpiredBankStatementCandidate(reservationId: string, statementId: string, candidatePath: string) {
+  const admin = createAdminClient() as unknown as BankStatementReservationClient;
+  const retired = await admin.rpc("reconcile_unpublished_bank_statement_file", { p_edit: reservationId });
+  if (retired.error) return false;
+  if (retired.data === "retired") await cleanRetiredBankStatementFiles(statementId, candidatePath);
+  return retired.data === "retired";
 }
 
 export async function publishBankStatementFile(input: {

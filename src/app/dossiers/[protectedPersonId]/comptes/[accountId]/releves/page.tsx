@@ -8,7 +8,8 @@ import { isBankStatementDurableOperationsEnabled } from "@/domains/bank-statemen
 import { BankStatementManager } from "@/domains/bank-statements/components/bank-statement-manager";
 import { BankStatementPagination } from "@/domains/bank-statements/components/bank-statement-pagination";
 import { getBankReconciliationListStates } from "@/domains/bank-statements/reconciliation-service";
-import { getBankStatementPage } from "@/domains/bank-statements/services";
+import { BankStatementAssociatedOperations } from "@/domains/bank-import/bank-import-origins";
+import { getBankStatement, getBankStatementPage } from "@/domains/bank-statements/services";
 import { FinancialNavigation } from "@/domains/financial-accounts/components/financial-navigation";
 import { getFinancialAccountEntryHref } from "@/domains/financial-accounts/financial-account-entry";
 import { getFinancialAccount } from "@/domains/financial-accounts/services/financial-account-service";
@@ -24,7 +25,7 @@ export default async function Page({
   searchParams,
 }: {
   params: Promise<{ protectedPersonId: string; accountId: string }>;
-  searchParams: Promise<BankStatementQuery>;
+  searchParams: Promise<BankStatementQuery & { releve?: string | string[] }>;
 }) {
   const [{ protectedPersonId, accountId }, query] = await Promise.all([params, searchParams]);
   if (![protectedPersonId, accountId].every((id) => z.uuid().safeParse(id).success)) {
@@ -38,7 +39,13 @@ export default async function Page({
     notFound();
   }
 
-  const statementPage = await getBankStatementPage(accountId, parseBankStatementPage(query.page));
+  const statementId = z.uuid().safeParse(query.releve);
+  if (query.releve !== undefined && !statementId.success) notFound();
+  const [statementPage, selectedStatement] = await Promise.all([
+    getBankStatementPage(accountId, parseBankStatementPage(query.page)),
+    statementId.success ? getBankStatement(accountId, statementId.data) : null,
+  ]);
+  if (statementId.success && !selectedStatement) notFound();
   const reconciliations = await getBankReconciliationListStates(
     statementPage.items.map((item) => item.id),
   );
@@ -76,6 +83,7 @@ export default async function Page({
       </p>
       <DossierNavigation protectedPersonId={protectedPersonId} current="accounts" />
       <FinancialNavigation protectedPersonId={protectedPersonId} accountId={accountId} current="statements" />
+      {selectedStatement && <BankStatementAssociatedOperations personId={protectedPersonId} accountId={accountId} statementId={selectedStatement.id} statementEnd={selectedStatement.statement_end_date} />}
       <BankStatementPagination
         pathname={pathname}
         values={query}

@@ -5,6 +5,7 @@ import { ArrowRight, Ban, CircleCheck, LockKeyhole } from "lucide-react";
 import { z } from "zod";
 import { PrivateShell } from "@/components/layout/private-shell";
 import { AppBreadcrumb } from "@/components/ui/app-breadcrumb";
+import { BankOperationOrigin } from "@/domains/bank-import/bank-import-origins";
 import { getFinancialAccounts } from "@/domains/financial-accounts/services/financial-account-service";
 import { formatCurrency, formatFinancialDate } from "@/domains/financial-accounts/utils/financial-account-utils";
 import { DossierNavigation } from "@/domains/protected-persons/components/dossier-navigation";
@@ -65,6 +66,7 @@ export default async function OperationDetailPage({ params, searchParams }: { pa
       {cancelled && <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm"><p className="font-bold">Annulé le {transfer.cancelled_at ? dateTime(transfer.cancelled_at) : "date indisponible"}</p><p className="mt-1 whitespace-pre-wrap"><span className="font-semibold">Motif :</span> {cancellation?.reason ?? "Motif indisponible"}</p>{cancellation && <p className="mt-1 text-xs text-[#64748B]">Par {cancellation.changed_by_name}</p>}</div>}
       <Link href={returnHref} className="button button-secondary mt-5">Retour</Link>
     </section>
+    <BankOperationOrigin personId={protectedPersonId} transactionId={transactionId} />
     <TransferChangeHistory transfer={transfer} items={changes} accountNames={accountNames} />
   </PrivateShell>;
 }

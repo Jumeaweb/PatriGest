@@ -13,6 +13,7 @@ import {
 } from "@/domains/financial-accounts/utils/financial-account-utils";
 import { DossierNavigation } from "@/domains/protected-persons/components/dossier-navigation";
 import { getProtectedPerson } from "@/domains/protected-persons/services/protected-person-service";
+import { isBankImportPreviewEnabled, isBankImportWriteEnabled } from "@/domains/bank-import/bank-import-availability";
 import { TransactionJournal } from "@/domains/transactions/components/transaction-journal";
 import { TransactionPagination } from "@/domains/transactions/components/transaction-pagination";
 import { TransactionQuickActions } from "@/domains/transactions/components/transaction-quick-actions";
@@ -83,6 +84,25 @@ export default async function AccountOperationsPage({
   const canManage =
     person.accessRole !== "read_only" && !archived && account.status === "active" && !valuationAccount;
   const canTransfer = person.accessRole !== "read_only" && !archived && account.status === "active";
+  const previewAccount = isBankImportPreviewEnabled() && person.accessRole !== "read_only" &&
+    (account.account_type === "checking" || account.account_type === "livret_a") ? {
+      name: account.account_name, bank: account.institution_name,
+      type: account.account_type, reference: account.account_reference,
+    } : null;
+  const BankImportEntry = previewAccount ? (await import("@/domains/bank-import/bank-import-preview")).BankImportEntry : null;
+  const preferenceAction = previewAccount
+    ? (await import("@/domains/bank-import/bank-label-preference-actions")).bankLabelPreferenceAction.bind(null, protectedPersonId)
+    : undefined;
+  const classificationAction = previewAccount
+    ? (await import("@/domains/bank-import/bank-classification-action")).bankClassificationAction.bind(null, protectedPersonId)
+    : undefined;
+  const writeImport = previewAccount && canManage && isBankImportWriteEnabled();
+  const importAction = writeImport
+    ? (await import("@/domains/bank-import/atomic-bank-import-action")).confirmBankImport.bind(null, protectedPersonId, accountId)
+    : undefined;
+  const comparisonAction = previewAccount && canManage
+    ? (await import("@/domains/bank-import/duplicate-comparison-action")).bankDuplicateComparisonAction.bind(null, protectedPersonId, accountId)
+    : undefined;
   return (
     <PrivateShell
       current="dossiers"
@@ -130,6 +150,10 @@ export default async function AccountOperationsPage({
       />
       <FinancialNavigation protectedPersonId={protectedPersonId} accountId={accountId} current="operations" />
       {archived && <p className="mt-4 rounded-lg bg-slate-100 px-3 py-2 text-xs font-semibold text-[#64748B]">Dossier archivé — consultation uniquement. Aucune opération ni aucun virement ne peut être ajouté ou modifié.</p>}
+      {BankImportEntry && previewAccount && <BankImportEntry key={accountId} account={previewAccount} dossierId={protectedPersonId} comparisonAction={comparisonAction} importAction={importAction}
+                  documentEndpoint={writeImport ? `/api/dossiers/${protectedPersonId}/comptes/${accountId}/releves/import` : undefined}
+        classificationAction={classificationAction} classificationCategories={categories.filter((category) => category.is_system)}
+        preferenceAction={preferenceAction} canEditPreferences={!archived} allowPreview={canManage} />}
       <AccountFilters categories={categories} values={filterValues} />
       <TransactionPagination pathname={pathname} values={filterValues} page={journalPage.page} totalPages={journalPage.totalPages} />
       <TransactionJournal

@@ -14,6 +14,12 @@ export function getSafeTransactionReturnTo(personId: string, value: string | und
   catch { return fallback; }
   if (url.origin !== "https://patrigest.internal") return fallback;
 
+  if (fallbackAccountId && url.pathname === `/dossiers/${personId}/comptes/${fallbackAccountId}/releves`) {
+    const statementIds = url.searchParams.getAll("releve");
+    if (statementIds.length !== 1 || !z.uuid().safeParse(statementIds[0]).success
+      || [...url.searchParams.keys()].some((key) => key !== "releve")) return fallback;
+    return `${url.pathname}?releve=${statementIds[0]}#operations-associees`;
+  }
   const accountMatch = url.pathname.match(new RegExp(`^/dossiers/${personId}/comptes/([0-9a-f-]{36})/operations$`, "i"));
   const validPath = url.pathname === globalPath || Boolean(accountMatch && z.uuid().safeParse(accountMatch[1]).success);
   if (!validPath) return fallback;

@@ -30,18 +30,21 @@ export async function transferBankStatementPdf(input: {
   if (typeof reservation.reservationId !== "string" || typeof reservation.storagePath !== "string") throw new Error(fallback);
 
   onPhase("Envoi du document…");
-  let transferUncertain = false;
-  try {
-    const upload = await createClient().storage.from("bank-statements").upload(reservation.storagePath, file, {
-      contentType: "application/pdf", upsert: false,
-    });
-    transferUncertain = Boolean(upload.error);
-  } catch {
-    transferUncertain = true;
-  }
+  const transferUncertain = !await uploadBankStatementCandidate(reservation.storagePath, file);
 
   onPhase("Vérification et enregistrement…");
   // A lost upload response or a retry at an occupied path can both leave a complete candidate.
   const result = await post({ phase: "publish", reservationId: reservation.reservationId });
   if (result.published !== true) throw new Error(transferUncertain ? "L’envoi a été interrompu. Vous pouvez réessayer." : fallback);
+}
+
+export async function uploadBankStatementCandidate(storagePath: string, file: File) {
+  try {
+    const upload = await createClient().storage.from("bank-statements").upload(storagePath, file, {
+      contentType: "application/pdf", upsert: false,
+    });
+    return !upload.error;
+  } catch {
+    return false;
+  }
 }

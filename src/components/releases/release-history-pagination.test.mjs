@@ -93,10 +93,11 @@ function loadComponent(sourceCode, imports) {
 
 test("les historiques public et privé affichent la même version courante en tête", async () => {
   const releases = loadComponent(source("../../lib/releases.ts"), { "@/lib/app": app });
-  assert.equal(app.APP_VERSION, "0.9.9");
+  assert.equal(app.APP_VERSION, "1.0.0");
   assert.equal(releases.LATEST_RELEASE.version, app.APP_VERSION);
-  assert.equal(releases.LATEST_RELEASE.date, "2026-12-10");
-  assert.equal(releases.APP_RELEASES[1].version, "0.9.8");
+  assert.equal(releases.LATEST_RELEASE.date, "2026-12-15");
+  assert.equal(releases.LATEST_RELEASE.title, "Première version stable — Importation des relevés bancaires PDF");
+  assert.equal(releases.APP_RELEASES[1].version, "0.9.9");
   assert.match(source("../layout/private-navigation.tsx"), /v\{APP_VERSION\}/);
 
   const { PublicFooter } = loadComponent(source("../marketing/public-footer.tsx"), {
@@ -122,12 +123,12 @@ test("les historiques public et privé affichent la même version courante en t�
     });
     const html = renderToStaticMarkup(await renderPage({ searchParams: Promise.resolve({}) }));
     assert.ok(html.includes(`data-shell="${authenticated ? "private" : "public"}"`));
-    assert.match(html, /v0\.9\.9<\/span><span[^>]*>Version actuelle<\/span>/);
-    assert.match(html, /<time[^>]*datetime="2026-12-10"[^>]*>10 décembre 2026<\/time>/i);
+    assert.match(html, /v1\.0\.0<\/span><span[^>]*>Version actuelle<\/span>/);
+    assert.match(html, /<time[^>]*datetime="2026-12-15"[^>]*>15 décembre 2026<\/time>/i);
     assert.ok(html.includes(releases.LATEST_RELEASE.title));
     assert.ok(html.includes(releases.LATEST_RELEASE.summary));
     for (const change of releases.LATEST_RELEASE.changes) assert.ok(html.includes(change));
-    assert.ok(html.indexOf("v0.9.8") > html.indexOf("v0.9.9"));
-    if (!authenticated) assert.match(html, /PatriGest v0\.9\.9<\/a>/);
+    assert.ok(html.indexOf("v0.9.9") > html.indexOf("v1.0.0"));
+    if (!authenticated) assert.match(html, /PatriGest v1\.0\.0<\/a>/);
   }
 });

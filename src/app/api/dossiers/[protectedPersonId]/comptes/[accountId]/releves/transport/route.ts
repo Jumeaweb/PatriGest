@@ -1,12 +1,11 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { cleanRetiredBankStatementFiles } from "@/domains/bank-statements/bank-statement-file-transition";
-import { detectPdf, MAX_BANK_STATEMENT_SIZE } from "@/domains/bank-statements/helpers";
+import { MAX_BANK_STATEMENT_SIZE } from "@/domains/bank-statements/helpers";
 import { bankStatementSchema } from "@/domains/bank-statements/schemas";
 import { getBankStatementAccountContext } from "@/domains/bank-statements/server";
 import { getAuthenticatedUser } from "@/domains/protected-persons/services/authenticated-user";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { attestStagedBankStatementPdf } from "@/domains/bank-statements/bank-statement-staged-attestation";
 
 type Params = { params: Promise<{ protectedPersonId: string; accountId: string }> };
 type RpcClient = { rpc: (name: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string } | null }> };
@@ -85,24 +84,9 @@ export async function POST(request: Request, { params }: Params) {
     return failure("La réservation du PDF a expiré.", 409);
   }
 
-  const admin = createAdminClient();
-  const storage = admin.storage.from("bank-statements");
-  const object = await storage.info(reservation.storage_path);
-  if (object.error || !object.data.id || !object.data.version) return failure("Le PDF n’a pas été trouvé. Vous pouvez réessayer l’envoi.", 409);
-  if (object.data.size !== reservation.file_size) return failure("La taille du PDF ne correspond pas à la réservation.", 409);
-  const download = await storage.download(reservation.storage_path);
-  if (download.error) return failure("Impossible de vérifier le PDF. Réessayez la vérification.", 503);
-  const bytes = new Uint8Array(await download.data.arrayBuffer());
-  if (bytes.length !== reservation.file_size || !detectPdf(bytes) || createHash("sha256").update(bytes).digest("hex") !== reservation.sha256) {
-    return failure("Le PDF transféré ne correspond pas au fichier réservé.", 409);
-  }
-
-  const server = admin as unknown as RpcClient;
-  const verified = await server.rpc("verify_staged_bank_statement_file", {
-    p_edit: reservationId, p_object: object.data.id, p_version: object.data.version, p_sha256: reservation.sha256,
-  });
-  if (verified.error) return databaseFailure(verified.error.code);
-  if (verified.data !== true) return failure("Le fichier a changé pendant la vérification. Vérifiez le relevé avant de réessayer.", 409);
+  const attested = await attestStagedBankStatementPdf({ id: reservationId, storagePath: reservation.storage_path,
+    size: reservation.file_size, sha256: reservation.sha256 });
+  if (!attested.ok) return failure(attested.message, attested.status);
   const result = await caller.rpc("publish_unreconciled_bank_statement_file", { p_edit: reservationId });
   if (result.error) return databaseFailure(result.error.code);
   await cleanRetiredBankStatementFiles(reservation.statement_id);

@@ -58,6 +58,26 @@ export type ManagementReportAccountSelectionMode = "included_manual" | "excluded
 export type Database = {
   public: {
     Tables: {
+      bank_import_manifests: {
+        Row: { id: string; protected_person_id: string; financial_account_id: string; pdf_sha256: string; manifest_hash: string; created_at: string };
+        Insert: never; Update: never; Relationships: [];
+      };
+      bank_import_occurrences: {
+        Row: { id: string; manifest_id: string; transaction_id: string; source_key: string; source_fields: Json; imported: boolean; confirmed_by: string; confirmed_at: string; reviewed_value_date: string | null };
+        Insert: never; Update: never; Relationships: [];
+      };
+      bank_classification_preferences: {
+        Row: { id: string; protected_person_id: string; identity_version: number; creditor_ics: string; creditor_name: string | null; official_category_id: string; classification_precision: string | null; revision: number; created_at: string; updated_at: string; created_by: string; updated_by: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      bank_label_preferences: {
+        Row: { id: string; protected_person_id: string; identity_version: number; creditor_ics: string; creditor_name: string | null; label: string; revision: number; created_at: string; updated_at: string; created_by: string; updated_by: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       profiles: {
         Row: { id: string; first_name: string | null; last_name: string | null; last_seen_version: string | null; created_at: string; updated_at: string };
         Insert: { id: string; first_name?: string | null; last_name?: string | null; last_seen_version?: string | null; created_at?: string; updated_at?: string };
@@ -470,6 +490,15 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      get_transaction_bank_import_origins: { Args: { p_person: string; p_transaction: string }; Returns: Json };
+      get_bank_statement_import_origins: { Args: { p_person: string; p_account: string; p_statement: string }; Returns: Json };
+      confirm_bank_import: { Args: { p_dossier_id: string; p_account_id: string; p_payload: Json }; Returns: Json };
+      save_bank_classification_preference_with_creditor_name: { Args: { p_dossier_id: string; p_category_id: string; p_creditor_name: string | null; p_precision?: string; p_ics?: string; p_preference_id?: string; p_expected_revision?: number }; Returns: Database["public"]["Tables"]["bank_classification_preferences"]["Row"] };
+      save_bank_label_preference_with_creditor_name: { Args: { p_dossier_id: string; p_label: string; p_creditor_name: string | null; p_ics?: string; p_preference_id?: string; p_expected_revision?: number }; Returns: Database["public"]["Tables"]["bank_label_preferences"]["Row"] };
+      save_bank_classification_preference: { Args: { p_dossier_id: string; p_category_id: string; p_precision?: string; p_ics?: string; p_preference_id?: string; p_expected_revision?: number }; Returns: Database["public"]["Tables"]["bank_classification_preferences"]["Row"] };
+      delete_bank_classification_preference: { Args: { p_dossier_id: string; p_preference_id: string; p_expected_revision: number }; Returns: undefined };
+      save_bank_label_preference: { Args: { p_dossier_id: string; p_label: string; p_ics?: string; p_preference_id?: string; p_expected_revision?: number }; Returns: Database["public"]["Tables"]["bank_label_preferences"]["Row"] };
+      delete_bank_label_preference: { Args: { p_dossier_id: string; p_preference_id: string; p_expected_revision: number }; Returns: undefined };
       get_private_application_access: { Args: Record<string, never>; Returns: "active" | "pending" | "suspended" | "denied" };
       set_private_account_suspension: { Args: { p_user_id: string; p_suspended: boolean; p_reason: string }; Returns: undefined };
       get_private_account_suspensions: { Args: { p_user_ids: string[] }; Returns: { user_id: string; suspended: boolean; restricted: boolean; reason: string | null; occurred_at: string | null }[] };

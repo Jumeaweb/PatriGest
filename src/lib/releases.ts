@@ -10,6 +10,20 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "1.0.0",
+    date: "2026-12-15",
+    title: "Première version stable — Importation des relevés bancaires PDF",
+    summary: "Cette première version stable marque la fin de la phase initiale de développement de PatriGest. Importez les dépenses et les recettes d’un relevé bancaire PDF dans le journal de votre compte. Vérifiez les informations proposées et choisissez les opérations à enregistrer.",
+    changes: [
+      "Lisez les relevés PDF numériques ou numérisés et récupérez automatiquement les dépenses et les recettes détectées.",
+      "Vérifiez et corrigez les informations dans un tableau simplifié, puis cochez chaque opération que vous souhaitez importer.",
+      "Repérez les doublons possibles et les opérations déjà traitées avant de valider l’importation.",
+      "Mémorisez des libellés et des rubriques pour les retrouver lors de prochains imports.",
+      "Choisissez de conserver le relevé PDF et ouvrez ensuite le document source depuis les opérations importées qui lui sont associées.",
+      "Les PDF sont analysés dans votre navigateur, sans service externe de reconnaissance de texte (OCR) ni d’intelligence artificielle.",
+    ],
+  },
+  {
     version: "0.9.9",
     date: "2026-12-10",
     title: "Réorientation vers un usage personnel et privé",
