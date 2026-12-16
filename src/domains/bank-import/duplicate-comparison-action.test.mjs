@@ -16,7 +16,7 @@ const account = "c5320000-0000-4000-8000-000000000001";
 const other = "c5320000-0000-4000-8000-000000000002";
 const period = { start: "2035-02-01", end: "2035-02-28", sha256: "a".repeat(64) };
 
-function authenticated({ manage = true, accountDossier = dossier, transactionError = false } = {}) {
+function authenticated({ manage = true, accountDossier = dossier, transactionError = false, knownFile = false } = {}) {
   const calls = [];
   globalThis.duplicateAuth = async () => ({ supabase: {
     rpc(name, args) {
@@ -31,6 +31,7 @@ function authenticated({ manage = true, accountDossier = dossier, transactionErr
           const eq = (key, value) => statements.some(([method, field, filter]) => method === "eq" && field === key && filter === value);
           const data = table === "protected_persons" ? { status: "active", archived_at: null }
             : table === "bank_import_manifests" ? null
+            : table === "bank_statement_document_versions" && knownFile ? [{ id: "version-test" }]
             : table === "financial_accounts" ? eq("id", account) && eq("protected_person_id", accountDossier)
               ? { status: "active", account_type: "checking", initial_balance_date: "2034-01-01", opening_date: null, closing_date: null } : null
               : table === "transactions" ? [{
@@ -119,4 +120,28 @@ test("l’activation en production conserve la vérification des droits et reche
     if (previous === undefined) delete process.env.PAT_BANK_IMPORT_ENABLED;
     else process.env.PAT_BANK_IMPORT_ENABLED = previous;
   }
+});
+
+test("le SHA-256 seul reconnaît une version vérifiée sans consulter le journal ni exiger une période OCR", async () => {
+  const calls = authenticated({ knownFile: true });
+  const result = await bankDuplicateComparisonAction(dossier, account, { fileOnly: true, sha256: period.sha256 });
+  assert.deepEqual(result, { ok: true, knownFile: true });
+  assert.deepEqual(calls.map(([table]) => table), ["rpc", "protected_persons", "financial_accounts", "bank_statement_document_versions"]);
+  const evidence = calls.at(-1)[1];
+  assert.ok(evidence.some((entry) => entry.join(":") === "eq:bank_statements.financial_account_id:" + account));
+  assert.ok(evidence.some((entry) => entry.join(":") === "eq:sha256:" + period.sha256));
+  assert.ok(evidence.some((entry) => entry.join(":") === "eq:integrity_status:verified"));
+  assert.ok(!evidence.some((entry) => entry.join(":").includes("active")));
+});
+
+test("l’empreinte seule respecte les droits, le dossier et les fichiers non attestés", async () => {
+  const request = { fileOnly: true, sha256: period.sha256 };
+  const refused = authenticated({ manage: false, knownFile: true });
+  assert.equal((await bankDuplicateComparisonAction(dossier, account, request)).ok, false);
+  assert.deepEqual(refused.map(([method]) => method), ["rpc"]);
+  const foreign = authenticated({ knownFile: true });
+  assert.equal((await bankDuplicateComparisonAction(dossier, other, request)).ok, false);
+  assert.ok(!foreign.some(([table]) => table === "bank_statement_document_versions"));
+  authenticated();
+  assert.deepEqual(await bankDuplicateComparisonAction(dossier, account, request), { ok: true, knownFile: false });
 });

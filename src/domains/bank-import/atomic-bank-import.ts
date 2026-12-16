@@ -3,7 +3,7 @@ import type { ClassificationChoice } from "./bank-classification";
 import type { ComparisonContext, Decision, Finding } from "./duplicate-comparison";
 import type { AccountForReview, ReviewRow } from "./preview-model";
 import type { Evidence, Operation, ParsedStatement } from "./types";
-import { amountInCents, compareAccount, reviewTotals, reusableLabelKey, rowErrors } from "./preview-model";
+import { amountInCents, bankImportIdentityError, reviewTotals, reusableLabelKey, rowErrors } from "./preview-model";
 import { creditorFromLabelKey } from "./bank-label-preference";
 import { proposeBankClassification, selectableBankCategories, validBankClassification, type AttestedClassification, type ClassificationPreference } from "./bank-classification";
 
@@ -78,14 +78,9 @@ export function prepareBankImport({ statement, account, rows, accepted, sha256, 
   dossierId: string; preferences: ClassificationPreference[]; history: AttestedClassification[]; context: ComparisonContext | null;
 }, documentOnly = false, selectionOnly = false) {
   const refused = (reason: string) => ({ reason, payload: null, unclassified: 0 });
-  if (selectionOnly && statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
-    return refused("Les informations de compte ou de période se contredisent dans le relevé.");
-  if (!statement.accountIdentifier || !statement.accountType)
-    return refused("Le compte bancaire n’a pas pu être identifié dans le PDF.");
-  if (!statement.period) return refused("La période du relevé n’a pas pu être identifiée.");
-  const accountMatch = compareAccount(statement, account);
-  if (accountMatch.mismatch || !accountMatch.exact)
-    return refused("La référence bancaire lue ne concorde pas exactement avec celle du compte sélectionné.");
+  const identityError = bankImportIdentityError(statement, account, selectionOnly);
+  if (identityError || !statement.period || !statement.accountIdentifier || !statement.accountType)
+    return refused(identityError ?? "Les métadonnées du relevé sont incomplètes.");
   if (!sha256) return refused("L’empreinte du PDF est indisponible. Relancez l’analyse.");
   if (!context) return refused("La comparaison avec le journal n’a pas pu être terminée.");
   if (!selectionOnly && (!statement.opening || !statement.closing))

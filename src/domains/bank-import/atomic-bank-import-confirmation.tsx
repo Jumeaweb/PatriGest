@@ -13,10 +13,11 @@ const money = (cents: number) => currency.format(cents / 100);
 const date = (value: string) => value.split("-").reverse().join("/");
 
 export function BankImportConfirmation({ action, draft, documentOnlyDraft, reason, document, sha256, end,
-  statementClosing, setWriting, afterImport, children }: {
+  knownFile, selection, statementClosing, setWriting, afterImport, children }: {
   action: ImportAction; draft: Draft | null; documentOnlyDraft: Draft | null; reason: string | null;
   document?: { endpoint: string; file: File };
-  sha256?: string; end?: string; statementClosing: number | null;
+  sha256?: string; end?: string; knownFile: boolean;
+  selection: { count: number; debit: number; credit: number }; statementClosing: number | null;
   setWriting: (writing: boolean) => void; afterImport: () => void; children: ReactNode;
 }) {
   const router = useRouter();
@@ -33,10 +34,11 @@ export function BankImportConfirmation({ action, draft, documentOnlyDraft, reaso
   const receipt = useRef<{ signature: string; id: string } | null>(null);
   const pending = useRef(false);
   const endpoint = document?.endpoint;
+  const canInspect = Boolean(draft || documentOnlyDraft && !knownFile);
   const lookupKey = JSON.stringify([endpoint, sha256, end, retry]);
 
   useEffect(() => {
-    if (!keepPdf || !endpoint || !sha256 || !end) return;
+    if (!canInspect || !keepPdf || !endpoint || !sha256 || !end) return;
     const controller = new AbortController();
     void inspectBankImportDocument(endpoint, { sha256, end }, controller.signal).then(
       (data) => { if (!controller.signal.aborted) setLookup({ key: lookupKey, data }); },
@@ -44,26 +46,24 @@ export function BankImportConfirmation({ action, draft, documentOnlyDraft, reaso
         error: failure instanceof Error ? failure.message : "Recherche du relevé indisponible." }); },
     );
     return () => controller.abort();
-  }, [keepPdf, endpoint, sha256, end, lookupKey]);
+  }, [canInspect, keepPdf, endpoint, sha256, end, lookupKey]);
 
   const search = lookup?.key === lookupKey ? lookup : undefined;
   const info = search?.data;
-  const canOfferPdfOnly = Boolean(keepPdf && document && documentOnlyDraft && info && !info.bound);
+  const canOfferPdfOnly = Boolean(keepPdf && document && documentOnlyDraft && info && !info.bound && !knownFile);
   const activeDraft = draft ?? (canOfferPdfOnly ? documentOnlyDraft : null);
   const exact = info?.exact.find((version) => version.versionId === pick) ?? (info?.exact.length === 1 ? info.exact[0] : undefined);
   const candidate = info?.candidate;
   let choice: DocumentChoice | undefined;
   if (info?.bound) choice = { kind: "reuse", ...info.bound };
   else if (exact) choice = { kind: "reuse", statementId: exact.statementId, versionId: exact.versionId };
-  else if (info && !info.exact.length && !candidate) choice = { kind: "new" };
-  else if (candidate && !candidate.frozen && pick === "replace") choice = {
+  else if (!knownFile && info && !info.exact.length && !candidate) choice = { kind: "new" };
+  else if (!knownFile && candidate && !candidate.frozen && pick === "replace") choice = {
     kind: "replace", statementId: candidate.statementId, updatedAt: candidate.updatedAt,
   };
-  const missingClosing = keepPdf && info && !info.bound && !info.exact.length && statementClosing === null;
+  const missingClosing = !knownFile && keepPdf && info && !info.bound && !info.exact.length && statementClosing === null;
   const canSubmit = Boolean(activeDraft && !busy && !expired && (!keepPdf || !document || choice && !missingClosing));
   const selected = draft?.rows.filter((row) => row.mode === "import") ?? [];
-  const debit = selected.reduce((sum, row) => sum + (row.direction === "debit" ? row.cents ?? 0 : 0), 0);
-  const credit = selected.reduce((sum, row) => sum + (row.direction === "credit" ? row.cents ?? 0 : 0), 0);
 
   async function submit() {
     if (!canSubmit || !activeDraft || result || pending.current) return;
@@ -100,7 +100,8 @@ export function BankImportConfirmation({ action, draft, documentOnlyDraft, reaso
         }} />Enregistrer également le relevé PDF</label>
       {keepPdf && !result && search?.error && <p role="alert">{search.error}{" "}
         <button type="button" className="underline" disabled={busy} onClick={() => setRetry(retry + 1)}>Relancer la recherche</button></p>}
-      {keepPdf && !result && !search && sha256 && end && <p role="status">Recherche du relevé…</p>}
+      {canInspect && keepPdf && !result && !search && sha256 && end && <p role="status">Recherche du relevé…</p>}
+      {knownFile && canInspect && keepPdf && info && !info.bound && !info.exact.length && <p role="alert">La version PDF déjà enregistrée n’a pas pu être sélectionnée. Relancez l’analyse.</p>}
       {missingClosing && !result && <p className="text-amber-900">Solde de clôture illisible. Décochez la conservation du PDF pour importer les lignes validées.</p>}
       {keepPdf && !result && !info?.bound && info && info.exact.length > 1 && <label className="block">
         Version identique à utiliser
@@ -111,7 +112,7 @@ export function BankImportConfirmation({ action, draft, documentOnlyDraft, reaso
           </option>)}
         </select>
       </label>}
-      {keepPdf && !result && info && !info.bound && !info.exact.length && candidate && !missingClosing && (
+      {!knownFile && keepPdf && !result && info && !info.bound && !info.exact.length && candidate && !missingClosing && (
         <div className="text-amber-900">
           {candidate.frozen ? <p>Le relevé est protégé. Décochez la conservation du PDF pour importer les lignes admissibles.</p> :
             <label className="inline-flex items-center gap-2"><input type="checkbox" checked={pick === "replace"} disabled={busy}
@@ -129,7 +130,7 @@ export function BankImportConfirmation({ action, draft, documentOnlyDraft, reaso
           {savedPdf && " PDF associé."}</>}
       </p> : <>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="font-semibold">{selected.length} {selected.length === 1 ? "opération sélectionnée" : "opérations sélectionnées"} · Dépenses {money(debit)} · Recettes {money(credit)}</p>
+          <p className="font-semibold">{selection.count} {selection.count === 1 ? "opération sélectionnée" : "opérations sélectionnées"} · Dépenses {money(selection.debit)} · Recettes {money(selection.credit)}</p>
           {(draft || !documentOnlyDraft || canOfferPdfOnly) && <button type="button" className="button button-primary" disabled={!canSubmit} onClick={() => void submit()}>
             {busy ? "Importation en cours…" : selected.length === 1 ? "Importer l’opération validée"
               : selected.length > 1 ? `Importer les ${selected.length} opérations validées`

@@ -32,8 +32,8 @@ export type ComparisonContext = {
   importedOccurrences?: ImportedOccurrence[];
 };
 
-export type ComparisonAction = (request: Period & { sha256?: string }) => Promise<
-  { ok: true; context: ComparisonContext } | { ok: false; message: string }
+export type ComparisonAction = (request: (Period & { sha256?: string }) | { fileOnly: true; sha256: string }) => Promise<
+  { ok: true; context: ComparisonContext } | { ok: true; knownFile: boolean } | { ok: false; message: string }
 >;
 export type Decision =
   | { kind: "distinct"; omit?: boolean }

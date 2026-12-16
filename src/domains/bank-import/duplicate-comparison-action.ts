@@ -5,7 +5,9 @@ import { z } from "zod";
 import { getAuthenticatedUser } from "@/domains/protected-persons/services/authenticated-user";
 import type { ComparisonAction, HistoricalOperation } from "./duplicate-comparison";
 
-const scopeSchema = z.strictObject({ start: z.iso.date(), end: z.iso.date(), sha256: z.string().regex(/^[0-9a-f]{64}$/).optional() });
+const digest = z.string().regex(/^[0-9a-f]{64}$/);
+const scopeSchema = z.union([z.strictObject({ start: z.iso.date(), end: z.iso.date(), sha256: digest.optional() }),
+  z.strictObject({ fileOnly: z.literal(true), sha256: digest })]);
 const unavailable = { ok: false, message: "La comparaison avec le journal est indisponible. Réessayez avant de poursuivre." } as const;
 const denied = { ok: false, message: "Compte introuvable dans ce dossier ou accès refusé." } as const;
 const MAX_SPAN_MS = 370 * 86_400_000;
@@ -21,8 +23,8 @@ export async function bankDuplicateComparisonAction(
   if (!z.uuid().safeParse(dossierId).success || !z.uuid().safeParse(accountId).success) return denied;
   const parsed = scopeSchema.safeParse(request);
   if (!parsed.success) return { ok: false, message: "La période du relevé est manquante ou invalide." };
-  const { start, end, sha256 } = parsed.data;
-  if (end < start || Date.parse(end) - Date.parse(start) > MAX_SPAN_MS)
+  const scope = parsed.data;
+  if ("start" in scope && (scope.end < scope.start || Date.parse(scope.end) - Date.parse(scope.start) > MAX_SPAN_MS))
     return { ok: false, message: "La période de comparaison doit couvrir au plus 371 jours." };
 
   try {
@@ -36,6 +38,13 @@ export async function bankDuplicateComparisonAction(
     ]);
     if (person.error || account.error) return unavailable;
     if (!person.data || !account.data || !["checking", "livret_a"].includes(account.data.account_type)) return denied;
+    const findDocument = (sha256: string) => supabase.from("bank_statement_document_versions").select("id,bank_statements!inner(financial_account_id)")
+      .eq("bank_statements.financial_account_id", accountId).eq("sha256", sha256).eq("integrity_status", "verified").limit(1);
+    if ("fileOnly" in scope) {
+      const document = await findDocument(scope.sha256);
+      return document.error ? unavailable : { ok: true, knownFile: document.data.length > 0 };
+    }
+    const { start, end, sha256 } = scope;
     const financialAccount = account.data;
 
     const [exercises, reports, lastReconciliation, statements, document] = await Promise.all([
@@ -49,9 +58,7 @@ export async function bankDuplicateComparisonAction(
       supabase.from("bank_statements").select("statement_start_date,statement_end_date").eq("financial_account_id", accountId)
         .lte("statement_end_date", end).gte("statement_end_date", start).is("statement_start_date", null)
         .order("statement_end_date").limit(101),
-      sha256 ? supabase.from("bank_statement_document_versions").select("id,bank_statements!inner(financial_account_id)")
-        .eq("bank_statements.financial_account_id", accountId).eq("sha256", sha256)
-        .eq("integrity_status", "verified").limit(1) : null,
+      sha256 ? findDocument(sha256) : null,
     ]);
     const overlap = await supabase.from("bank_statements").select("statement_start_date,statement_end_date")
       .eq("financial_account_id", accountId).lte("statement_start_date", end).gte("statement_end_date", start)

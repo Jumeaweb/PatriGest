@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { amountInCents, compareAccount, editRow, maskedReference, reviewTotals, rowsFrom } from "./preview-model.ts";
+import { amountInCents, bankAccountingStatus, compareAccount, editRow, maskedReference, reviewTotals, rowsFrom } from "./preview-model.ts";
 
 const origin = { page: 1, source: "native", left: .1, right: .9, top: .2, bottom: .22 };
 const balance = (cents, top) => ({ cents, date: "2035-02-01", origin: { ...origin, top } });
@@ -59,4 +59,21 @@ test("bloque les dates invalides et montants ambigus", () => {
   const rows = verifiedRows();
   rows[0] = editRow(rows[0], { date: "2035-02-30", amount: "1.222" });
   assert.equal(reviewTotals(statement, rows, account, true).blocking, true);
+});
+
+test("la concordance exige des preuves et le calcul ignore les cases cochées", () => {
+  const complete = { ...statement, totals: { printedDebit: 200, printedCredit: 0 } };
+  const rows = verifiedRows();
+  const checked = reviewTotals(complete, rows, account, false);
+  rows[0].verified = false;
+  const unchecked = reviewTotals(complete, rows, account, false);
+  assert.deepEqual([unchecked.retained, unchecked.debit, unchecked.credit], [checked.retained, checked.debit, checked.credit]);
+  assert.deepEqual(bankAccountingStatus(unchecked), { differences: false, incomplete: false });
+  assert.deepEqual(bankAccountingStatus(reviewTotals(statement, rows, account, false)), { differences: false, incomplete: true });
+  assert.deepEqual(bankAccountingStatus(reviewTotals(complete, [editRow(rows[0], { amount: "1,50" }), rows[1]], account, false)),
+    { differences: true, incomplete: false });
+  assert.deepEqual(bankAccountingStatus(reviewTotals({ ...complete, opening: null }, rows, account, false)),
+    { differences: false, incomplete: true });
+  const uncertain = { ...complete, issues: [{ code: "AMBIGUOUS_OPERATION_ATTACHMENT", severity: "confirmation" }] };
+  assert.deepEqual(bankAccountingStatus(reviewTotals(uncertain, rows, account, false)), { differences: false, incomplete: true });
 });

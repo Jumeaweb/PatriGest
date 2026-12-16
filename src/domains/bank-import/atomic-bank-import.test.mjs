@@ -199,3 +199,15 @@ test("chaque prérequis d'import manquant est expliqué sans produire de brouill
     assert.match(result.reason, message);
   }
 });
+
+test("une référence absente dans PatriGest empêche de préparer l’import malgré un PDF connu", () => {
+  const args = reviewedStatement([]);
+  args.account = { ...args.account, reference: null };
+  args.context.knownFile = true;
+  args.rows[0].verified = true;
+  for (const pdfOnly of [false, true]) {
+    const result = prepareBankImport(args, pdfOnly, true);
+    assert.equal(result.payload, null);
+    assert.match(result.reason, /Aucune référence bancaire n’est enregistrée/);
+  }
+});

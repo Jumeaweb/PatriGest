@@ -15,7 +15,7 @@ import { DuplicateComparisonPanel } from "./duplicate-comparison-panel";
 import { DuplicateSelectionSummary, FileWarnings, type FileNotice } from "./duplicate-comparison-summary";
 import { PdfPreview } from "./pdf-preview";
 import { rememberLabel, suggestLabel, type LabelHistory, type LabelPreference, type LabelSuggestion } from "./label-suggestions";
-import { amountInCents, compareAccount, editRow, isCorrected, maskedReference, reviewTotals, reusableLabelKey, rowErrors, rowsFrom, similarLabelRows, type AccountForReview, type ReviewRow } from "./preview-model";
+import { amountInCents, bankAccountingStatus, bankImportIdentityError, compareAccount, editRow, isCorrected, maskedReference, reviewTotals, reusableLabelKey, rowErrors, rowsFrom, similarLabelRows, type AccountForReview, type ReviewRow } from "./preview-model";
 import type { AnalysisError, AnalysisProgress, Evidence, Operation, ParsedStatement } from "./types";
 
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -256,45 +256,64 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
     finally { if (active.current === controller) { active.current = null; setProgress(null); } }
   }
   async function compareWithJournal(pdf: File, parsed: ParsedStatement, controller: AbortController) {
-    if (!comparisonAction || !parsed.period || compareAccount(parsed, account).mismatch) {
-      setComparisonError("La comparaison exige une période lisible et un relevé compatible avec le compte choisi.");
-      return;
-    }
+    if (!comparisonAction) return;
     const period = parsed.period;
+    const identityError = importAction ? bankImportIdentityError(parsed, account) : null;
+    const notices: FileNotice[] = [];
     let fingerprint: Awaited<ReturnType<typeof bankPdfFingerprint>> | undefined;
     try {
       fingerprint = await bankPdfFingerprint(pdf, new Set(reviewedFiles.current.keys()));
-    } catch { /* Comparing financial data remains available if a local fingerprint cannot be calculated. */ }
-    if (active.current !== controller || controller.signal.aborted) return;
-    if (!fingerprint && importAction) {
-      setComparisonError("L’empreinte du PDF n’a pas pu être vérifiée. Relancez l’analyse.");
-      return;
-    }
-    const notices: FileNotice[] = [];
+    } catch { /* The preview can compare the journal without a hash. */ }
+    const stillCurrent = () => active.current === controller && !controller.signal.aborted;
+    if (!stillCurrent()) return;
     if (fingerprint) {
       setFingerprintSha(fingerprint.sha256);
       if (fingerprint.repeated) notices.push({ kind: "analyzed" });
-      if ([...reviewedFiles.current].some(([hash, previous]) => hash !== fingerprint.sha256 && periodsOverlap(previous, period)))
-        notices.push({ kind: "analyzed-overlap" });
-      reviewedFiles.current.set(fingerprint.sha256, period);
+      if (period) {
+        if ([...reviewedFiles.current].some(([hash, previous]) => hash !== fingerprint.sha256 && periodsOverlap(previous, period)))
+          notices.push({ kind: "analyzed-overlap" });
+        reviewedFiles.current.set(fingerprint.sha256, period);
+      }
     }
+
+    async function inspectFingerprint() {
+      if (!fingerprint || !comparisonAction) return;
+      try {
+        const result = await comparisonAction({ fileOnly: true, sha256: fingerprint.sha256 });
+        if (result.ok && "knownFile" in result && result.knownFile) notices.push({ kind: "registered" });
+      } catch { /* No match is presented when the lookup fails. */ }
+    }
+
+    if (!period || identityError || compareAccount(parsed, account).mismatch || !fingerprint && importAction) {
+      if (identityError) setComparisonError(identityError);
+      else if (!period || compareAccount(parsed, account).mismatch)
+        setComparisonError("La comparaison exige une période lisible et un relevé compatible avec le compte choisi.");
+      else setComparisonError("L’empreinte du PDF n’a pas pu être vérifiée. Relancez l’analyse.");
+      await inspectFingerprint();
+      if (stillCurrent()) setFileNotices(notices);
+      return;
+    }
+
     try {
       const result = await comparisonAction({ ...period, ...(fingerprint ? { sha256: fingerprint.sha256 } : {}) });
-      if (active.current !== controller || controller.signal.aborted) return;
-      if (!result.ok) setComparisonError(result.message);
-      else {
+      if (!stillCurrent()) return;
+      if (result.ok && "context" in result) {
         setContext(result.context);
         if (result.context.knownFile) notices.push({ kind: "registered" });
         for (const saved of result.context.overlappingStatements)
           notices.push(saved.start
             ? { kind: "registered-overlap", detail: "Du " + date(saved.start) + " au " + date(saved.end) }
             : { kind: "registered-unknown-start", detail: "Clôture le " + date(saved.end) });
+      } else {
+        setComparisonError(!result.ok ? result.message : "La comparaison avec le journal n’a pas pu être terminée.");
+        await inspectFingerprint();
       }
     } catch {
-      if (active.current !== controller || controller.signal.aborted) return;
+      if (!stillCurrent()) return;
       setComparisonError("La comparaison avec le journal a échoué. Relancez l’analyse pour réessayer.");
+      await inspectFingerprint();
     }
-    setFileNotices(notices);
+    if (stillCurrent()) setFileNotices(notices);
   }
   function select(evidence: Evidence) { setPage(evidence.page); setSource(evidence); }
   function close() { if (canDiscard()) onClose(); }
@@ -360,12 +379,11 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
   }
 
   const bankCheck = statement && importAction ? reviewTotals(statement, rows, account, false) : null;
-  const coverageGap = bankCheck && (bankCheck.invalidAmount || bankCheck.closingGap === null
-    || [bankCheck.debitGap, bankCheck.creditGap, bankCheck.closingGap].some((gap) => gap !== null && gap !== 0)
-    || bankCheck.intermediate.some(({ gap }) => gap !== 0)
-    || bankCheck.structural.some(({ code }) => /^(PAGE_|BALANCE_|UNRESOLVED_OPERATION_ROW|INVALID_PRINTED_TOTALS)/.test(code)));
-
-
+  const accounting = bankCheck && bankAccountingStatus(bankCheck);
+  const knownFile = fileNotices.some(({ kind }) => kind === "registered");
+  const checked = rows.filter((row) => row.verified && !row.excluded);
+  const checkedTotals = { count: checked.length, debit: 0, credit: 0 };
+  for (const row of checked) checkedTotals[row.direction] += amountInCents(row.amount) ?? 0;
 
   return <dialog ref={dialog} aria-labelledby="bank-import-title" onCancel={(event) => { event.preventDefault(); if (!writing) close(); }}
     className="m-auto max-h-[95dvh] w-[calc(100%-1rem)] max-w-[90rem] overflow-auto rounded-2xl bg-slate-50 p-3 text-slate-900 shadow-xl backdrop:bg-slate-950/60 sm:p-5">
@@ -397,17 +415,36 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
     {!importAction && <FileWarnings notices={fileNotices} />}
     {statement && file && importAction && prepared && <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm font-semibold">{account.name}{statement.period && ` · Du ${date(statement.period.start)} au ${date(statement.period.end)}`}</p>
+        <div>
+          <p className="text-sm font-semibold">{account.name}{statement.period && ` · Du ${date(statement.period.start)} au ${date(statement.period.end)}`}</p>
+          {bankCheck && <p className="text-sm text-slate-700" aria-live="polite">
+            {bankCheck.retained} {bankCheck.retained === 1 ? "opération" : "opérations"} {rows.some((row) => row.excluded || !row.source)
+              ? bankCheck.retained === 1 ? "retenue" : "retenues"
+              : bankCheck.retained === 1 ? "détectée" : "détectées"}
+            {" · Dépenses : "}{money(bankCheck.invalidAmount ? null : bankCheck.debit)}
+            {" · Recettes : "}{money(bankCheck.invalidAmount ? null : bankCheck.credit)}
+          </p>}
+        </div>
         <button type="button" className={button} aria-expanded={showPdf} onClick={() => setShowPdf(!showPdf)}>{showPdf ? "Masquer le PDF" : "Voir le PDF"}</button>
       </div>
-      {coverageGap && <p className="mb-2 rounded bg-amber-50 px-2 py-1 text-sm text-amber-900">Totaux ou soldes non concordants ou incomplets. Vous pouvez importer les opérations que vous avez vérifiées.</p>}
+      {accounting && <p role="status" className={accounting.differences || accounting.incomplete
+        ? "mb-2 rounded bg-amber-50 px-2 py-1 text-sm text-amber-900"
+        : "mb-2 rounded bg-emerald-50 px-2 py-1 text-sm text-emerald-900"}>
+        {accounting.differences ? "Écarts constatés dans les totaux ou les soldes."
+          : accounting.incomplete ? "Contrôles des totaux et des soldes incomplets ou impossibles."
+          : "Totaux et soldes concordants."}
+        {accounting.differences && accounting.incomplete && " Certains contrôles restent incomplets."}
+      </p>}
+      {knownFile && <p role="status" className="mb-2 rounded bg-blue-50 px-2 py-1 text-sm text-blue-900">
+        Ce PDF est déjà enregistré dans les relevés bancaires de ce compte.
+      </p>}
       {comparisonError && <p role="alert" className="mb-2 text-sm text-red-800">{comparisonError}</p>}
       {showPdf && <div className="mb-2"><PdfPreview file={file} page={page} pages={statement.pages.length}
         changePage={(next) => { setPage(next); setSource(null); }} source={source} /></div>}
       <BankImportConfirmation action={importAction} draft={prepared.payload}
         reason={context && prepared.reason !== "Aucune opération nouvelle n’est sélectionnée." ? prepared.reason : null} documentOnlyDraft={documentOnlyDraft}
         document={documentEndpoint ? { endpoint: documentEndpoint, file } : undefined} sha256={fingerprintSha} end={statement.period?.end}
-        statementClosing={statement.closing?.cents ?? null} setWriting={setWriting} afterImport={() => setDirty(false)}>
+        knownFile={knownFile} selection={checkedTotals} statementClosing={statement.closing?.cents ?? null} setWriting={setWriting} afterImport={() => setDirty(false)}>
         <BankImportTable rows={rows.map((row, index) => {
           const key = reusableLabelKey(row);
           const creditorIcs = creditorFromLabelKey(key);

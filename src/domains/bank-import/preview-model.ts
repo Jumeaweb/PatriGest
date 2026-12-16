@@ -82,6 +82,20 @@ export function compareAccount(statement: ParsedStatement, account: AccountForRe
   };
 }
 
+export function bankImportIdentityError(statement: ParsedStatement, account: AccountForReview, checkMetadata = true) {
+  if (checkMetadata && statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
+    return "Les informations de compte ou de période se contredisent dans le relevé.";
+  if (!statement.accountIdentifier || !statement.accountType)
+    return "Le compte bancaire n’a pas pu être identifié dans le PDF.";
+  if (!statement.period) return "La période du relevé n’a pas pu être identifiée.";
+  if (!normalizeReference(account.reference))
+    return "Aucune référence bancaire n’est enregistrée pour le compte sélectionné.";
+  const match = compareAccount(statement, account);
+  if (match.mismatch || !match.exact)
+    return "La référence bancaire lue ne concorde pas exactement avec celle du compte sélectionné.";
+  return null;
+}
+
 function validDate(date: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const value = new Date(date);
@@ -149,4 +163,11 @@ export function reviewTotals(statement: ParsedStatement, rows: ReviewRow[], acco
     blocking, caution, accountCheck, structural,
     ready: !blocking && (!caution || acceptedWarnings) && rows.length > 0 && rows.every((row) => row.verified),
   };
+}
+
+export function bankAccountingStatus(check: ReturnType<typeof reviewTotals>) {
+  const gaps = [check.debitGap, check.creditGap, check.closingGap, ...check.intermediate.map(({ gap }) => gap)];
+  const incomplete = check.invalidAmount || gaps.some((gap) => gap === null)
+    || check.structural.some(({ code }) => /^(?:PAGE_|BALANCE_|UNRESOLVED_OPERATION_ROW|AMBIGUOUS_OPERATION_ATTACHMENT|INVALID_PRINTED_TOTALS|MULTIPLE_TOTALS|MULTIPLE_OPENING_BALANCES|NO_OPERATIONS_DETECTED)/u.test(code));
+  return { differences: gaps.some((gap) => gap !== null && gap !== 0), incomplete };
 }
