@@ -39,6 +39,7 @@ const issues: Record<string, string> = {
   BALANCE_UNAVAILABLE: "Un solde nécessaire au contrôle n’a pas été lu.", BALANCE_AMOUNT_UNCERTAIN: "Un montant de solde reste à confirmer.",
   UNRESOLVED_OPERATION_ROW: "Une ligne du PDF reste illisible ou ambiguë.", MULTIPLE_TOTALS: "Plusieurs totaux imprimés ont été détectés.",
   MULTIPLE_OPENING_BALANCES: "Plusieurs soldes d’ouverture ont été détectés.", NO_OPERATIONS_DETECTED: "Aucune opération détectée.",
+  AMBIGUOUS_OPERATION_ATTACHMENT: "Le rattachement de certaines dates, montants ou lignes de libellé est ambigu. Vérifiez les lignes dans le PDF.",
   OCR_DIVERGENCE: "Les lectures OCR divergent.", OCR_RETRY_PROPOSED: "La seconde lecture OCR est proposée.",
   OCR_RETRY_AVAILABLE: "Une seconde lecture OCR peut être consultée.", OCR_FIRST_READ_UNRECOGNIZED: "La première lecture OCR n’a pas reconnu le relevé.",
   OCR_SOURCE: "Ligne lue par OCR.", VALUE_DATE_UNCERTAIN: "Date de valeur à confirmer.", LABEL_MISSING: "Libellé à vérifier.",
@@ -240,18 +241,18 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
       const result = await analyzeBankStatement(selectedFile, { signal: controller.signal, onProgress: (next) => {
         if (active.current === controller) setProgress(next);
       } });
-      if (active.current !== controller) return;
+      if (active.current !== controller || controller.signal.aborted) return;
       if (result.status === "error") setError(result.code);
       else {
         const parsed = result.statement;
         const loadedPreferences = await getPreferencesForAnalysis();
-        if (active.current !== controller) return;
+        if (active.current !== controller || controller.signal.aborted) return;
         setStatement(parsed);
         setAlternative(result.alternative ?? null);
         setRows(rowsFrom(parsed, (op) => suggestLabel(op.label, op.direction, dossierId, loadedPreferences, history)));
         if (comparisonAction) await compareWithJournal(selectedFile, parsed, controller);
       }
-    } catch { if (active.current === controller) setError("READ_FAILED"); }
+    } catch { if (active.current === controller && !controller.signal.aborted) setError("READ_FAILED"); }
     finally { if (active.current === controller) { active.current = null; setProgress(null); } }
   }
   async function compareWithJournal(pdf: File, parsed: ParsedStatement, controller: AbortController) {
@@ -264,7 +265,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
     try {
       fingerprint = await bankPdfFingerprint(pdf, new Set(reviewedFiles.current.keys()));
     } catch { /* Comparing financial data remains available if a local fingerprint cannot be calculated. */ }
-    if (active.current !== controller) return;
+    if (active.current !== controller || controller.signal.aborted) return;
     if (!fingerprint && importAction) {
       setComparisonError("L’empreinte du PDF n’a pas pu être vérifiée. Relancez l’analyse.");
       return;
@@ -279,7 +280,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
     }
     try {
       const result = await comparisonAction({ ...period, ...(fingerprint ? { sha256: fingerprint.sha256 } : {}) });
-      if (active.current !== controller) return;
+      if (active.current !== controller || controller.signal.aborted) return;
       if (!result.ok) setComparisonError(result.message);
       else {
         setContext(result.context);
@@ -290,7 +291,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
             : { kind: "registered-unknown-start", detail: "Clôture le " + date(saved.end) });
       }
     } catch {
-      if (active.current !== controller) return;
+      if (active.current !== controller || controller.signal.aborted) return;
       setComparisonError("La comparaison avec le journal a échoué. Relancez l’analyse pour réessayer.");
     }
     setFileNotices(notices);
@@ -385,8 +386,8 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
            else if (selected && canDiscard()) { clearResult(); setFile(selected); }
         }} />
       </label>
-      {(!importAction || error || comparisonError) && <button className="button button-primary" type="button" disabled={!file || busy || Boolean(progress)} onClick={() => void analyze()}>{statement || error ? "Relancer l’analyse" : "Analyser"}</button>}
-      {progress && <button className={button} type="button" onClick={() => { active.current?.abort(); setProgress(null); active.current = null; setError("CANCELLED"); }}>Annuler l’analyse</button>}
+      {(!importAction || error || comparisonError) && <button className="button button-primary" type="button" disabled={!file || busy || Boolean(progress)} onClick={() => void analyze()}>{progress ? "Analyse en cours…" : statement || error ? "Relancer l’analyse" : "Analyser"}</button>}
+      {progress && <button className={button} type="button" disabled={error === "CANCELLED"} onClick={() => { active.current?.abort(); clearResult(); setError("CANCELLED"); }}>Annuler l’analyse</button>}
       {file && <p className="basis-full break-all text-sm">{file.name} · {(file.size / 1048576).toLocaleString("fr-FR", { maximumFractionDigits: 2 })} Mio</p>}
       {progress && <p role="status" className="basis-full text-sm">{progressText[progress.stage]}{progress.page ? " · page " + progress.page + " / " + progress.pages : ""}</p>}
       {error && <p role="alert" className="basis-full text-sm text-red-800">{errors[error]}</p>}

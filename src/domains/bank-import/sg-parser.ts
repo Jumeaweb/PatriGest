@@ -34,6 +34,7 @@ function table(lines: TextLine[]) {
       amountStart: Math.max(0.55, debitCenter - 0.18),
       splitAmount: (debitCenter + creditCenter) / 2,
       debitLeft: debit.left,
+      valueStart: (find("valeur")?.left ?? 0.14) - 0.025,
       dateEnd: Math.min(0.24, (find("valeur")?.right ?? 0.2) + 0.012),
     };
   }
@@ -59,14 +60,73 @@ function metadata(lines: TextLine[]) {
   };
 }
 
-function amounts(line: TextLine, start: number, split: number) {
+function amounts(line: TextLine, start: number, split: number, controlSource?: StatementPage["source"]) {
   return (["debit", "credit"] as const).flatMap((direction) => {
-    const text = line.items.filter((item) => item.left >= start && (item.left < split) === (direction === "debit"))
-      .map((item) => item.text).join(" ");
-    return [...text.matchAll(new RegExp(amountPattern, "gu"))].map((match) => ({
+    const items = line.items.filter((item) => item.left >= start && (item.left < split) === (direction === "debit"));
+    const matches = controlSource ? printedAmounts(controlText(items, controlSource))
+      : [...items.map((item) => item.text).join(" ").matchAll(new RegExp(amountPattern, "gu"))];
+    return matches.map((match) => ({
       direction, cents: parseCents(match[0]), signed: /^[+-]/u.test(match[0]),
     }));
   });
+}
+
+
+function controlText(items: LocatedText[], source: StatementPage["source"]) {
+  if (source !== "ocr") return items.map(({ text }) => text).join(" ");
+  const tokens = items.map((item) => ({ ...item, text: collapse(item.text.replace(/[_|]+/gu, " ").replace(/−/gu, "-")) }))
+    .filter(({ text }) => text);
+  return tokens.map(({ text, right }, index) => {
+    const next = tokens[index + 1];
+    if (next && /^[+-]$/u.test(text) && /^\d/u.test(next.text) && next.left - right <= 0.025) return text;
+    return text.replace(/^[+-]\s+(?=\d)/u, (sign) => sign.trim()) + " ";
+  }).join("").replace(/(?<![\p{L}\d.,:])(\d{1,3}):(?=\d{3},\d{2}(?![\d.,:]))/gu, "$1 ");
+}
+
+function printedAmounts(text: string) {
+  // Do not accept the suffix of a malformed amount, such as 12:34,56.
+  return [...text.matchAll(new RegExp(amountPattern, "gu"))].filter((match) => text[match.index! - 1] !== ":");
+}
+
+function operationDates(items: LocatedText[], dateEnd: number, valueStart: number) {
+  const columns = items.filter((item) => item.left < dateEnd);
+  const primary = findDates(columns.filter((item) => item.left < valueStart).map((item) => item.text).join(" "));
+  const value = findDates(columns.filter((item) => item.left >= valueStart).map((item) => item.text).join(" "));
+  return { primary, value };
+}
+
+function joinOcrRows(lines: TextLine[], amountStart: number, splitAmount: number, dateEnd: number, valueStart: number) {
+  const shapes = lines.map((line) => {
+    const dates = operationDates(line.items, dateEnd, valueStart);
+    return { dates, values: amounts(line, amountStart, splitAmount), control: Boolean(marker(line.text)) || isFooter(line.text) };
+  });
+  const neighbours = shapes.map((shape, index) => {
+    if (shape.control || shape.values.length > 1 || shape.dates.primary.length > 1 || shape.dates.value.length > 1) return [];
+    return [index - 1, index + 1].filter((other) => {
+      const next = shapes[other];
+      if (!next || next.control || Math.abs(lines[index].position - lines[other].position) > 0.008) return false;
+      const count = (column: "primary" | "value") => shape.dates[column].length + next.dates[column].length;
+      return shape.values.length + next.values.length === 1 && count("primary") <= 1 && count("value") <= 1
+        && (count("primary") + count("value") > 0)
+        && ((shape.values.length === 0 && shape.dates.primary.length + shape.dates.value.length > 0)
+          || (next.values.length === 0 && next.dates.primary.length + next.dates.value.length > 0));
+    });
+  });
+  const joined: TextLine[] = [];
+  let ambiguous = false;
+  for (const [index, line] of lines.entries()) {
+    const [other] = neighbours[index];
+    if (other !== undefined && neighbours[index].length === 1 && neighbours[other].length === 1) {
+      if (other > index) {
+        const items = [...line.items, ...lines[other].items].sort((a, b) => a.left - b.left);
+        joined.push({ items, position: line.position, text: collapse(items.map((item) => item.text).join(" ")) });
+      }
+    } else {
+      if (other !== undefined) ambiguous = true;
+      joined.push(line);
+    }
+  }
+  return { lines: joined, ambiguous };
 }
 
 function origin(items: LocatedText[], page: StatementPage): Evidence {
@@ -127,14 +187,17 @@ function parseSg(pages: StatementPage[]): ParsedStatement {
     const splitAmount = header?.splitAmount ?? 0.85;
     const dateEnd = header?.dateEnd ?? 0.2;
     const inlineBalanceEnd = (header?.debitLeft ?? 0.7) - 0.02;
-    for (const line of lines) {
-      if (header && line.position <= header.after) continue;
+    const valueStart = header?.valueStart ?? 0.115;
+    const body = header ? lines.filter((line) => line.position > header.after) : lines;
+    const reading = page.source === "ocr" ? joinOcrRows(body, amountStart, splitAmount, dateEnd, valueStart) : { lines: body, ambiguous: false };
+    if (reading.ambiguous) issue("confirmation", "AMBIGUOUS_OPERATION_ATTACHMENT", page.number);
+    for (const line of reading.lines) {
       if (isFooter(line.text)) {
         current = null;
         continue;
       }
       const kind = marker(line.text);
-      const values = amounts(line, amountStart, splitAmount);
+      const values = amounts(line, amountStart, splitAmount, kind ? page.source : undefined);
       if (kind) {
         current = null;
         if (kind === "total") {
@@ -152,9 +215,9 @@ function parseSg(pages: StatementPage[]): ParsedStatement {
           printedCredit = values.find((value) => value.direction === "credit")?.cents ?? null;
           afterTotal = true;
         } else {
-          const inline = kind === "intermediate" && line.items.every((item) => item.right < inlineBalanceEnd);
-          const inlinePrint = inline ? [...line.text.matchAll(new RegExp(amountPattern, "gu"))] : [];
-          const value = inline && inlinePrint.length === 1
+          const inlineItems = line.items.filter((item) => item.right < inlineBalanceEnd);
+          const inlinePrint = kind === "intermediate" ? printedAmounts(controlText(inlineItems, page.source)) : [];
+          const value = inlinePrint.length === 1 && values.length <= 1
             ? { cents: parseCents(inlinePrint[0][0]), direction: "credit", signed: /^[+-]/u.test(inlinePrint[0][0]) }
             : values.length === 1 ? values[0] : null;
           if (!value || value.cents === null) {
@@ -181,14 +244,15 @@ function parseSg(pages: StatementPage[]): ParsedStatement {
       }
       if (!active || afterTotal) continue;
 
-      const left = line.items.filter((item) => item.left < dateEnd);
-      const dateItems = left.filter((item) => findDates(item.text).length > 0);
-      const rawDates = findDates(left.map((item) => item.text).join(" "));
-      const singleDate = rawDates.length === 1 ? dateItems[0] : null;
-      const isValueOnly = singleDate && singleDate.left >= 0.115;
-      const rawDate = isValueOnly ? undefined : rawDates[0];
-      const rawValue = isValueOnly ? rawDates[0] : rawDates[1];
-      if (rawDates.length && values.length === 1 && values[0].cents !== null && values[0].cents >= 0) {
+      const dateItems = line.items.filter((item) => item.left < dateEnd && findDates(item.text).length > 0);
+      const { primary, value } = operationDates(line.items, dateEnd, valueStart);
+      const rawDate = primary.length === 1 ? primary[0] : undefined;
+      const rawValue = value.length === 1 ? value[0] : undefined;
+      const hasDates = primary.length + value.length > 0;
+      if (primary.length > 1 || value.length > 1) {
+        current = null;
+        issue("confirmation", "AMBIGUOUS_OPERATION_ATTACHMENT", page.number);
+      } else if (hasDates && values.length === 1 && values[0].cents !== null && values[0].cents >= 0) {
         labelStart = Math.min(0.225, Math.max(dateEnd, 0.185, ...dateItems.map((item) => item.right)) + 0.002);
         const description = line.items.filter((item) => item.left >= labelStart && item.left < amountStart).map((item) => item.text);
         current = {
@@ -198,12 +262,16 @@ function parseSg(pages: StatementPage[]): ParsedStatement {
         };
         pendingDates.push({ operation: current, rawDate, rawValue });
         operations.push(current);
-      } else if (rawDates.length && line.items.length > 1) {
+      } else if (hasDates && line.items.length > 1) {
         current = null;
         issue("blocking", "UNRESOLVED_OPERATION_ROW", page.number);
-      } else if (current && !values.length && line.items.every((item) => item.left >= labelStart - 0.02 && item.left < amountStart)) {
-        current.label = collapse(current.label + " " + line.text);
-        current.origin = { ...current.origin, ...bounds([current.origin, ...line.items]) };
+      } else if (current && !values.length) {
+        const content = page.source === "ocr" ? line.items.filter((item) => !/^[|_]+$/u.test(item.text.trim())) : line.items;
+        const nearby = page.source !== "ocr" || line.position - current.origin.bottom <= 0.025;
+        if (content.length && nearby && content.every((item) => item.left >= labelStart - 0.02 && item.left < amountStart)) {
+          current.label = collapse(current.label + " " + content.map((item) => item.text).join(" "));
+          current.origin = { ...current.origin, ...bounds([current.origin, ...content]) };
+        } else if (content.length) current = null;
       } else {
         current = null;
       }

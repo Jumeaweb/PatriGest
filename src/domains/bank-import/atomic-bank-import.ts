@@ -78,10 +78,18 @@ export function prepareBankImport({ statement, account, rows, accepted, sha256, 
   dossierId: string; preferences: ClassificationPreference[]; history: AttestedClassification[]; context: ComparisonContext | null;
 }, documentOnly = false, selectionOnly = false) {
   const refused = (reason: string) => ({ reason, payload: null, unclassified: 0 });
-  if (!sha256 || !context || !statement.period || !statement.accountIdentifier || !statement.accountType
-    || !compareAccount(statement, account).exact || !selectionOnly && (!statement.opening || !statement.closing)
-    || selectionOnly && statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
-    return refused(selectionOnly ? "Le compte et la période du relevé doivent être identifiés." : "Confirmez un relevé avec un compte identifié, une période et deux soldes lisibles.");
+  if (selectionOnly && statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
+    return refused("Les informations de compte ou de période se contredisent dans le relevé.");
+  if (!statement.accountIdentifier || !statement.accountType)
+    return refused("Le compte bancaire n’a pas pu être identifié dans le PDF.");
+  if (!statement.period) return refused("La période du relevé n’a pas pu être identifiée.");
+  const accountMatch = compareAccount(statement, account);
+  if (accountMatch.mismatch || !accountMatch.exact)
+    return refused("La référence bancaire lue ne concorde pas exactement avec celle du compte sélectionné.");
+  if (!sha256) return refused("L’empreinte du PDF est indisponible. Relancez l’analyse.");
+  if (!context) return refused("La comparaison avec le journal n’a pas pu être terminée.");
+  if (!selectionOnly && (!statement.opening || !statement.closing))
+    return refused("Confirmez un relevé avec deux soldes lisibles.");
   const priorKeys = new Set((context.importedOccurrences ?? []).map((entry) => entry.key));
   const sources = reviewSources(rows);
   const sourceKeys = new Set([...sources.values()].map(({ key }) => key));

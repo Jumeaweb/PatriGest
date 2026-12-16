@@ -12,7 +12,7 @@ const hook = registerHooks({
 });
 const { sgStatementParser } = await import("./sg-parser.ts");
 const { dateFrom, extractReferences, parseCents, readHeader } = await import("./sg-fields.ts");
-const { analyzeBankStatement } = await import("./analyze-bank-statement.ts");
+const { analyzeBankStatement, preferOcrRetry } = await import("./analyze-bank-statement.ts");
 hook.deregister();
 
 function page(number, source, rows, { bank = "SOCIETE GENERALE", account = "00000000123", count = 2, period = "du 18/12/2030 au 17/01/2031", type = "COMPTE COURANT" } = {}) {
@@ -146,4 +146,64 @@ test("la consultation distingue une référence de ligne des références de man
   assert.deepEqual(extractReferences(label, false), ["SOURCE-02"]);
   assert.deepEqual(extractReferences(label), ["MANDAT-01", "SOURCE-02"]);
   assert.deepEqual(extractReferences("VIREMENT 043454", false), []);
+});
+
+test("deux pages OCR rattachent les colonnes décalées, les suites et les soldes imprimés", () => {
+  const opening = ["", "", "Solde précédent au 18/12/2030", "", "1 234,56"];
+  const purchase = ["13/01/2031", "14/01/2031", "ACHAT FICTIF", "12,34"];
+  const credit = ["16/01/2031", "17/01/2031", "VERSEMENT FICTIF", "", "1 200,00"];
+  const totals = ["", "", "Total des mouvements", "24,68", "1:200,00"];
+  const ending = ["", "", "Nouveau solde au 17/01/2031", "", "2:409,88"];
+  const first = page(1, "ocr", [opening, purchase, ["", "", "COMPLÉMENT FICTIF"]]);
+  first.text.find(({ text }) => text === "12,34").top += 0.006;
+  const detail = first.text.find(({ text }) => text === "COMPLÉMENT FICTIF");
+  detail.top -= 0.008;
+  detail.bottom -= 0.008;
+  first.text.push(
+    { text: "Solde intermédiaire au 13/01/2031", left: 0.42, right: 0.53, top: 0.389, bottom: 0.398 },
+    { text: "+", left: 0.55, right: 0.558, top: 0.389, bottom: 0.398 },
+    { text: "1:222,22", left: 0.567, right: 0.602, top: 0.389, bottom: 0.398 },
+    { text: "|", left: 0.9, right: 0.903, top: 0.389, bottom: 0.398 },
+  );
+  const second = page(2, "ocr", [purchase, credit, totals, ending]);
+  const result = parse([first, second]);
+  assert.deepEqual(result.operations.map(({ origin, date, valueDate, cents, direction, label }) =>
+    [origin.page, date, valueDate, cents, direction, label]), [
+    [1, "2031-01-13", "2031-01-14", 1234, "debit", "ACHAT FICTIF COMPLÉMENT FICTIF"],
+    [2, "2031-01-13", "2031-01-14", 1234, "debit", "ACHAT FICTIF"],
+    [2, "2031-01-16", "2031-01-17", 120000, "credit", "VERSEMENT FICTIF"],
+  ]);
+  assert.equal(result.intermediate[0].cents, 122222);
+  assert.deepEqual(result.totals, { printedDebit: 2468, printedCredit: 120000, debit: 2468, credit: 120000, closingDifference: 0 });
+  assert.ok(!result.issues.some(({ severity }) => severity === "blocking"));
+});
+
+test("une date de valeur seule ne devient pas la date de l’opération", () => {
+  const result = parse([page(1, "ocr", [start, ["", "17/01/2031", "ACHAT FICTIF", "12,34"]], { count: 1 })]);
+  assert.equal(result.operations[0].date, null);
+  assert.equal(result.operations[0].valueDate, "2031-01-17");
+  assert.ok(codes(result).includes("OPERATION_DATE_UNCERTAIN"));
+});
+
+test("un montant équidistant de deux dates est signalé sans rattachement", () => {
+  const sheet = page(1, "ocr", [start, ["13/01/2031", "", "", "12,34"]], { count: 1 });
+  sheet.text.find(({ text }) => text === "12,34").top += 0.006;
+  sheet.text.push({ text: "14/01/2031", left: 0.07, right: 0.105, top: 0.336, bottom: 0.345 });
+  const result = parse([sheet]);
+  assert.equal(result.operations.length, 0);
+  assert.ok(codes(result).includes("AMBIGUOUS_OPERATION_ATTACHMENT"));
+});
+
+test("la meilleure passe privilégie les preuves comptables sur le nombre de lignes", () => {
+  const complete = parse([page(1, "ocr", [start, identical, identical, newOperation, total, closing], { count: 1 })]);
+  const noisier = parse([page(1, "ocr", [start, identical, identical, identical, newOperation, total, closing], { count: 1 })]);
+  assert.equal(noisier.operations.length, complete.operations.length + 1);
+  assert.ok(preferOcrRetry(noisier, complete));
+  assert.ok(!preferOcrRetry(complete, noisier));
+});
+
+test("un signe négatif isolé est conservé dans un solde OCR", () => {
+  const sheet = page(1, "ocr", [["", "", "Solde précédent au 18/12/2030", "", "1:234,56"]], { count: 1 });
+  sheet.text.push({ text: "−", left: 0.87, right: 0.88, top: 0.29, bottom: 0.299 });
+  assert.equal(parse([sheet]).opening.cents, -123456);
 });

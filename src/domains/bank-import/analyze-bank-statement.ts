@@ -73,13 +73,37 @@ function markDivergences(statement: ParsedStatement, other: ParsedStatement) {
   }
 }
 
+export function preferOcrRetry(initial: ParsedStatement, retry: ParsedStatement) {
+  function quality(statement: ParsedStatement) {
+    const issues = statement.issues.map(({ code }) => code);
+    const count = (codes: string[]) => issues.filter((code) => codes.includes(code)).length;
+    const { printedDebit, printedCredit, debit, credit, closingDifference } = statement.totals;
+    const matches = Number(printedDebit !== null && printedDebit === debit)
+      + Number(printedCredit !== null && printedCredit === credit);
+    const mismatches = count(["DEBIT_TOTAL_MISMATCH", "CREDIT_TOTAL_MISMATCH", "CLOSING_BALANCE_MISMATCH", "INTERMEDIATE_BALANCE_MISMATCH"]);
+    return [
+      -count(["PAGE_COUNT_MISMATCH", "PAGE_NUMBER_MISMATCH", "ACCOUNT_MISMATCH", "PERIOD_MISMATCH"]),
+      Number(Boolean(statement.period && statement.accountIdentifier && statement.accountType)),
+      Number(statement.operations.length > 0),
+      Number(closingDifference === 0),
+      matches - mismatches,
+      -count(["UNRESOLVED_OPERATION_ROW", "OPERATION_DATE_UNCERTAIN", "OPERATION_OUTSIDE_PERIOD",
+        "AMBIGUOUS_OPERATION_ATTACHMENT", "UNSAFE_TOTAL", "INVALID_PRINTED_TOTALS"]),
+      new Set(statement.operations.map(({ origin }) => origin.page)).size,
+      -count(["VALUE_DATE_UNCERTAIN", "LABEL_MISSING", "BALANCE_AMOUNT_UNCERTAIN",
+        "BALANCE_UNAVAILABLE", "PRINTED_TOTAL_UNAVAILABLE"]),
+    ];
+  }
+  const first = quality(initial);
+  const second = quality(retry);
+  const difference = second.findIndex((value, index) => value !== first[index]);
+  return difference !== -1 && second[difference] > first[difference];
+}
+
 function compareReads(initial: ParsedStatement, retry: ParsedStatement): AnalysisResult {
   markDivergences(initial, retry);
   markDivergences(retry, initial);
-  const review = (result: ParsedStatement) => result.issues.filter(({ severity }) => severity === "blocking").length;
-  // A retry can only take precedence when it clears the blocking findings.
-  // Both readings remain available, including an explicit divergence flag.
-  if (review(initial) !== 0 && review(retry) === 0) {
+  if (preferOcrRetry(initial, retry)) {
     retry.issues.push({ severity: "warning", code: "OCR_RETRY_PROPOSED" });
     return { status: "needs_review", statement: retry, alternative: initial };
   }

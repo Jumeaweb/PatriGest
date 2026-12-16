@@ -181,3 +181,21 @@ test("une deuxième lecture incomplète reprend la sélection avec une occurrenc
   args.findings.set(firstOperation.id, { state: "blocked", candidates: [] });
   assert.match(prepareBankImport(args, false, true).reason, /lecture d’une occurrence déjà traitée/);
 });
+
+test("chaque prérequis d'import manquant est expliqué sans produire de brouillon", () => {
+  const cases = [
+    [(a) => { a.statement.accountIdentifier = null; }, /compte bancaire n’a pas pu être identifié/],
+    [(a) => { a.account = { ...a.account, reference: "00000000002" }; }, /référence bancaire.*ne concorde pas/],
+    [(a) => { a.statement.period = null; }, /période du relevé n’a pas pu être identifiée/],
+    [(a) => { a.statement.issues = [{ code: "PERIOD_MISMATCH" }]; }, /se contredisent/],
+    [(a) => { a.sha256 = undefined; }, /empreinte du PDF est indisponible/],
+    [(a) => { a.context = null; }, /comparaison avec le journal n’a pas pu être terminée/],
+  ];
+  for (const [change, message] of cases) {
+    const args = reviewedStatement();
+    change(args);
+    const result = prepareBankImport(args, false, true);
+    assert.equal(result.payload, null);
+    assert.match(result.reason, message);
+  }
+});
