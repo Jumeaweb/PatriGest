@@ -1,7 +1,8 @@
 "use client";
 
 import { sgStatementParser } from "./sg-parser";
-import type { AnalysisError, AnalysisProgress, AnalysisResult, LocatedText, Operation, ParsedStatement, StatementPage } from "./types";
+import { reconcileOcrReadings } from "./ocr-reconciliation";
+import type { AnalysisError, AnalysisProgress, AnalysisResult, LocatedText, ParsedStatement, StatementPage } from "./types";
 import type { PDFPageProxy, TextItem } from "pdfjs-dist/types/src/display/api";
 import type { Page, Worker as OcrWorker } from "tesseract.js";
 
@@ -59,20 +60,6 @@ function wordBoxes(data: Page, width: number, height: number): LocatedText[] {
     })))));
 }
 
-function operationFingerprint(operation: Operation) {
-  return JSON.stringify([operation.date, operation.valueDate, operation.cents, operation.direction, operation.label, operation.references]);
-}
-
-function markDivergences(statement: ParsedStatement, other: ParsedStatement) {
-  const lines = (page: number, parsed: ParsedStatement) =>
-    parsed.operations.filter((operation) => operation.origin.page === page).map(operationFingerprint);
-  for (const { number, source } of statement.pages) {
-    if (source !== "ocr" || JSON.stringify(lines(number, statement)) === JSON.stringify(lines(number, other))) continue;
-    statement.issues.push({ severity: "confirmation", code: "OCR_DIVERGENCE", page: number });
-    for (const operation of statement.operations.filter((row) => row.origin.page === number)) operation.review.push("OCR_DIVERGENCE");
-  }
-}
-
 export function preferOcrRetry(initial: ParsedStatement, retry: ParsedStatement) {
   function quality(statement: ParsedStatement) {
     const issues = statement.issues.map(({ code }) => code);
@@ -101,14 +88,15 @@ export function preferOcrRetry(initial: ParsedStatement, retry: ParsedStatement)
 }
 
 function compareReads(initial: ParsedStatement, retry: ParsedStatement): AnalysisResult {
-  markDivergences(initial, retry);
-  markDivergences(retry, initial);
-  if (preferOcrRetry(initial, retry)) {
-    retry.issues.push({ severity: "warning", code: "OCR_RETRY_PROPOSED" });
-    return { status: "needs_review", statement: retry, alternative: initial };
-  }
-  initial.issues.push({ severity: "warning", code: "OCR_RETRY_AVAILABLE" });
-  return { status: "needs_review", statement: initial, alternative: retry };
+  const preferRetry = preferOcrRetry(initial, retry);
+  const [preferred, other] = preferRetry ? [retry, initial] : [initial, retry];
+  const combined = reconcileOcrReadings(preferred, other);
+  if (combined) return { status: "needs_review", statement: combined };
+
+  return { status: "needs_review", statement: {
+    ...preferred,
+    issues: [...preferred.issues, { severity: "warning", code: "OCR_COMPARISON_UNAVAILABLE" }],
+  }, alternative: other };
 }
 
 export async function analyzeBankStatement(file: Blob, options: AnalysisOptions = {}): Promise<AnalysisResult> {
@@ -206,32 +194,38 @@ export async function analyzeBankStatement(file: Blob, options: AnalysisOptions 
     onProgress?.({ stage: "checking", pages: document.numPages });
     const parser = parsers.find((candidate) => candidate.recognizes(pages));
     const statement = parser?.parse(pages);
-    const retryNeeded = pages.some(({ source }) => source === "ocr")
-      && (!statement || statement.issues.some(({ severity, code }) => severity === "blocking" || code === "NO_OPERATIONS_DETECTED"));
+    // A plausible amount or date can pass accounting checks. Compare every OCR page, while reusing native pages.
+    const retryNeeded = pages.some(({ source }) => source === "ocr");
     if (!retryNeeded && statement) return { status: "needs_review", statement };
 
     if (retryNeeded) {
-      const alternate: StatementPage[] = [];
-      for (const reading of pages) {
+      try {
+        const alternate: StatementPage[] = [];
+        for (const reading of pages) {
+          ensureActive(signal);
+          if (reading.source === "native") {
+            alternate.push(reading);
+            continue;
+          }
+          onProgress?.({ stage: "retrying", page: reading.number, pages: document.numPages });
+          const page = await withCancellation(document.getPage(reading.number), signal);
+          try {
+            alternate.push({ ...reading, text: await recognize(page, 3.2, "6") });
+          } finally {
+            page.cleanup();
+          }
+        }
+        const compatible = parsers.find((candidate) => candidate.recognizes(alternate));
+        if (compatible) {
+          const retry = compatible.parse(alternate);
+          if (statement) return compareReads(statement, retry);
+          retry.issues.push({ severity: "confirmation", code: "OCR_FIRST_READ_UNRECOGNIZED" });
+          return { status: "needs_review", statement: retry };
+        }
+      } catch (error) {
         ensureActive(signal);
-        if (reading.source === "native") {
-          alternate.push(reading);
-          continue;
-        }
-        onProgress?.({ stage: "retrying", page: reading.number, pages: document.numPages });
-        const page = await withCancellation(document.getPage(reading.number), signal);
-        try {
-          alternate.push({ ...reading, text: await recognize(page, 3.2, "6") });
-        } finally {
-          page.cleanup();
-        }
-      }
-      const compatible = parsers.find((candidate) => candidate.recognizes(alternate));
-      if (compatible) {
-        const retry = compatible.parse(alternate);
-        if (statement) return compareReads(statement, retry);
-        retry.issues.push({ severity: "confirmation", code: "OCR_FIRST_READ_UNRECOGNIZED" });
-        return { status: "needs_review", statement: retry };
+        if (!statement) throw error;
+        statement.issues.push({ severity: "warning", code: "OCR_SECOND_READ_UNAVAILABLE" });
       }
     }
     return statement ? { status: "needs_review", statement } : { status: "error", code: "UNRECOGNIZED" };

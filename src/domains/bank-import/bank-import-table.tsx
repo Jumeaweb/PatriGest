@@ -18,6 +18,7 @@ type RowProps = {
   canUse: (id: string) => boolean;
   onDecision: (decision: Decision | null) => void;
   onEdit: (change: Partial<ReviewRow>) => void;
+  detailsLabel?: string;
   onCheck: (verified: boolean) => void;
   onClassify: (choice: ClassificationChoice) => void;
 };
@@ -44,7 +45,7 @@ export function BankImportTable({ rows }: { rows: RowProps[] }) {
   );
 }
 
-function OperationRow({ row, index, finding, decision, error, categories, classification, details,
+function OperationRow({ row, index, finding, decision, error, categories, classification, details, detailsLabel,
   canUse, onDecision, onEdit, onCheck, onClassify }: RowProps) {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const name = `Opération ${index + 1}`;
@@ -89,7 +90,7 @@ function OperationRow({ row, index, finding, decision, error, categories, classi
             )}
           </div>
         )}
-        {details && <details className="mt-1 text-xs text-slate-600" onToggle={(event) => setDetailsOpen(event.currentTarget.open)}><summary className="cursor-pointer">Détails</summary>{detailsOpen && <div className="mt-1 space-y-1">{details}</div>}</details>}
+        {details && <details className="mt-1 text-xs text-slate-600" onToggle={(event) => setDetailsOpen(event.currentTarget.open)}><summary className="cursor-pointer">{detailsLabel ? "Détails · " + detailsLabel : "Détails"}</summary>{detailsOpen && <div className="mt-1 space-y-1">{details}</div>}</details>}
       </td>
       {(["debit", "credit"] as const).map((direction) => {
         const label = direction === "debit" ? "Dépenses" : "Recettes";

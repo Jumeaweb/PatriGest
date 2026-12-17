@@ -14,8 +14,9 @@ import { associatedRow, bankPdfFingerprint, canOmitFromImport, canRecognize, com
 import { DuplicateComparisonPanel } from "./duplicate-comparison-panel";
 import { DuplicateSelectionSummary, FileWarnings, type FileNotice } from "./duplicate-comparison-summary";
 import { PdfPreview } from "./pdf-preview";
+import { OcrRowReview, ocrReviewLabel } from "./ocr-row-review";
 import { rememberLabel, suggestLabel, type LabelHistory, type LabelPreference, type LabelSuggestion } from "./label-suggestions";
-import { amountInCents, bankAccountingStatus, bankImportIdentityError, compareAccount, editRow, isCorrected, maskedReference, reviewTotals, reusableLabelKey, rowErrors, rowsFrom, similarLabelRows, type AccountForReview, type ReviewRow } from "./preview-model";
+import { amountInCents, bankAccountingStatus, bankImportIdentityError, compareAccount, editRow, isCorrected, maskedReference, pendingOcr, reviewTotals, reusableLabelKey, rowErrors, rowsFrom, similarLabelRows, type AccountForReview, type ReviewRow } from "./preview-model";
 import type { AnalysisError, AnalysisProgress, Evidence, Operation, ParsedStatement } from "./types";
 
 const euro = new Intl.NumberFormat("fr-FR", { style: "currency", currency: "EUR" });
@@ -40,8 +41,9 @@ const issues: Record<string, string> = {
   UNRESOLVED_OPERATION_ROW: "Une ligne du PDF reste illisible ou ambiguë.", MULTIPLE_TOTALS: "Plusieurs totaux imprimés ont été détectés.",
   MULTIPLE_OPENING_BALANCES: "Plusieurs soldes d’ouverture ont été détectés.", NO_OPERATIONS_DETECTED: "Aucune opération détectée.",
   AMBIGUOUS_OPERATION_ATTACHMENT: "Le rattachement de certaines dates, montants ou lignes de libellé est ambigu. Vérifiez les lignes dans le PDF.",
-  OCR_DIVERGENCE: "Les lectures OCR divergent.", OCR_RETRY_PROPOSED: "La seconde lecture OCR est proposée.",
-  OCR_RETRY_AVAILABLE: "Une seconde lecture OCR peut être consultée.", OCR_FIRST_READ_UNRECOGNIZED: "La première lecture OCR n’a pas reconnu le relevé.",
+  OCR_COMPARISON_UNAVAILABLE: "Les métadonnées des deux lectures ne permettent pas de les rapprocher.",
+  OCR_SECOND_READ_UNAVAILABLE: "La seconde lecture OCR a échoué. Vérifiez la lecture disponible à partir du PDF.",
+  OCR_FIRST_READ_UNRECOGNIZED: "La première lecture OCR n’a pas reconnu le relevé.",
   OCR_SOURCE: "Ligne lue par OCR.", VALUE_DATE_UNCERTAIN: "Date de valeur à confirmer.", LABEL_MISSING: "Libellé à vérifier.",
   OPERATION_DATE_UNCERTAIN: "Date d’opération à vérifier.", OPERATION_OUTSIDE_PERIOD: "Date lue hors période.",
 };
@@ -113,6 +115,9 @@ function OperationEditor({ row, position, statement, select, update, verify, mem
   return <fieldset aria-label={"Opération " + position} className={"min-w-0 space-y-3 rounded-xl border p-3 " + (row.excluded ? "border-slate-300 bg-slate-100" : "border-slate-200 bg-white")}>
     <legend className="px-1 text-sm font-bold">Opération {position} · {row.excluded ? row.source ? "Ligne erronée retirée" : "Ajout manuel retiré" : !row.source ? "Ajout manuel" : isCorrected(row) ? "Corrigée" : "Extraite"}</legend>
     {row.source && <button className={button} type="button" onClick={() => select(row.source!.origin)}>Voir la zone source · page {row.source.origin.page}</button>}
+    {row.source?.ocr && <details className="text-sm"><summary>{ocrReviewLabel(row)}</summary>
+      <OcrRowReview row={row} editable={!row.excluded} select={select} update={update} />
+    </details>}
     {!row.excluded && <div className="grid gap-2 sm:grid-cols-2 text-sm">
       {controls.map(([title, key, type]) => <label key={key} className="min-w-0">{title}
         <input aria-label={title} className={controlClass} value={row[key]} type={type} onChange={(event) => update({ [key]: event.target.value })} />
@@ -342,7 +347,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
     setAccepted(false);
   }
   function verify(id: string, value: boolean) {
-    setRows((current) => current.map((row) => row.id === id ? { ...row, verified: value } : row));
+    setRows((current) => current.map((row) => row.id === id ? { ...row, verified: value && (row.excluded || pendingOcr(row).length === 0) } : row));
     setDirty(true);
   }
   const comparisonRows = rows.map((row): ComparisonOperation & { excluded: boolean; manual: boolean } => ({
@@ -460,6 +465,8 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
             && !validBankClassification(classificationChoice, available) ? "Complétez la précision ou choisissez une autre rubrique." : undefined);
           const remembered = preferences.some((entry) => entry.dossierId === dossierId && entry.key === key && entry.label === row.journalLabel);
           const details = <>
+            <OcrRowReview row={row} editable={!row.excluded && finding?.state !== "certain" && decision?.kind !== "existing"}
+              select={(evidence) => { select(evidence); setShowPdf(true); }} update={(change) => update(row.id, change)} />
             {row.source && <>
               <p className="break-words">{row.source.label}</p>
               {row.source.references.length > 0 && <p className="break-words">Références disponibles {row.source.references.join(", ")}</p>}
@@ -484,7 +491,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
               controlledChoice={classificationChoice} choose={(value) => chooseClassification(row.id, value)} />}
           </>;
           return {
-            row, index, finding, decision, error, categories: available, classification: classificationChoice, details,
+            row, index, finding, decision, error, categories: available, classification: classificationChoice, details, detailsLabel: ocrReviewLabel(row),
             canUse: (id) => canRecognize(row.id, id, findings, decisions),
             onDecision: (value) => chooseDuplicate(row.id, value),
             onEdit: (change) => update(row.id, change),

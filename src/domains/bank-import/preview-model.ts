@@ -1,4 +1,4 @@
-import type { Operation, ParsedStatement } from "./types";
+import type { OcrResolution, Operation, ParsedStatement } from "./types";
 import type { LabelSuggestion } from "./label-suggestions";
 
 export type AccountForReview = { name: string; bank: string; type: "checking" | "livret_a"; reference: string | null };
@@ -15,6 +15,7 @@ export type ReviewRow = {
   before?: string;
   excluded: boolean;
   verified: boolean;
+  resolvedOcr?: OcrResolution[];
 };
 
 export function rowsFrom(statement: ParsedStatement, propose?: (source: Operation) => LabelSuggestion): ReviewRow[] {
@@ -38,8 +39,21 @@ export function amountInCents(value: string) {
   return Number(match[1]) * 100 + Number((match[2] ?? "").padEnd(2, "0"));
 }
 
+export function pendingOcr(row: ReviewRow): OcrResolution[] {
+  const review = row.source?.ocr;
+  if (!review) return [];
+  const required: OcrResolution[] = review.kind !== "matched" ? ["presence"]
+    : review.fields.filter((field) => field === "date" || field === "cents" || field === "direction");
+  return required.filter((field) => !row.resolvedOcr?.includes(field));
+}
+
 export function editRow(row: ReviewRow, change: Partial<Omit<ReviewRow, "id" | "source" | "verified">>): ReviewRow {
-  return { ...row, ...change, verified: false };
+  const resolved = new Set(change.resolvedOcr ?? row.resolvedOcr);
+  const fields = pendingOcr(row);
+  if (fields.includes("date") && change.date !== undefined && change.date !== row.date) resolved.add("date");
+  if (fields.includes("cents") && change.amount !== undefined && amountInCents(change.amount) !== amountInCents(row.amount)) resolved.add("cents");
+  if (fields.includes("direction") && change.direction !== undefined && change.direction !== row.direction) resolved.add("direction");
+  return { ...row, ...change, ...(row.source?.ocr && { resolvedOcr: [...resolved] }), verified: false };
 }
 
 export function isCorrected(row: ReviewRow) {
@@ -110,6 +124,7 @@ export function rowErrors(row: ReviewRow, period: ParsedStatement["period"]) {
   if (!row.label.trim()) errors.push("Libellé bancaire manquant.");
   if (row.suggestion && !row.journalLabel.trim()) errors.push("Libellé de gestion manquant.");
   if (!(Number(amountInCents(row.amount)) > 0)) errors.push("Montant en euros invalide ou nul.");
+  if (!row.excluded && pendingOcr(row).length) errors.push("Vérifiez les écarts OCR dans Détails.");
   return errors;
 }
 
@@ -158,8 +173,9 @@ export function reviewTotals(statement: ParsedStatement, rows: ReviewRow[], acco
     || retained.some((row) => !row.valueDate) || statement.totals.printedDebit === null && debit !== 0
     || statement.totals.printedCredit === null && credit !== 0
     || !statement.period || rows.some((row) => row.excluded);
+  const pendingAccounting = retained.some((row) => pendingOcr(row).some((field) => field !== "date"));
   return {
-    retained: retained.length, debit, credit, invalidAmount, closing, debitGap, creditGap, closingGap, intermediate,
+    pendingAccounting, retained: retained.length, debit, credit, invalidAmount, closing, debitGap, creditGap, closingGap, intermediate,
     blocking, caution, accountCheck, structural,
     ready: !blocking && (!caution || acceptedWarnings) && rows.length > 0 && rows.every((row) => row.verified),
   };
@@ -167,7 +183,7 @@ export function reviewTotals(statement: ParsedStatement, rows: ReviewRow[], acco
 
 export function bankAccountingStatus(check: ReturnType<typeof reviewTotals>) {
   const gaps = [check.debitGap, check.creditGap, check.closingGap, ...check.intermediate.map(({ gap }) => gap)];
-  const incomplete = check.invalidAmount || gaps.some((gap) => gap === null)
+  const incomplete = check.invalidAmount || check.pendingAccounting || gaps.some((gap) => gap === null)
     || check.structural.some(({ code }) => /^(?:PAGE_|BALANCE_|UNRESOLVED_OPERATION_ROW|AMBIGUOUS_OPERATION_ATTACHMENT|INVALID_PRINTED_TOTALS|MULTIPLE_TOTALS|MULTIPLE_OPENING_BALANCES|NO_OPERATIONS_DETECTED)/u.test(code));
   return { differences: gaps.some((gap) => gap !== null && gap !== 0), incomplete };
 }

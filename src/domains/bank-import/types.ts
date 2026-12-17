@@ -9,6 +9,15 @@ export type ReviewIssue = {
   lineId?: string;
 };
 export type Evidence = PointBox & { page: number; source: ReadSource };
+export type OcrField = "date" | "valueDate" | "cents" | "direction" | "label";
+export type OcrResolution = "date" | "cents" | "direction" | "presence";
+export type OcrReading = Pick<Operation, OcrField | "origin">;
+export type OcrReview = {
+  kind: "matched" | "single" | "ambiguous";
+  reading: "preferred" | "other";
+  fields: OcrField[];
+  alternatives: OcrReading[];
+};
 export type Operation = {
   id: string;
   date: string | null;
@@ -20,6 +29,7 @@ export type Operation = {
   references: string[];
   origin: Evidence;
   review: string[];
+  ocr?: OcrReview;
 };
 export type StatementBalance = {
   date: string | null;
