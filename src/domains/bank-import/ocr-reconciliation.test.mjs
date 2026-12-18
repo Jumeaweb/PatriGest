@@ -99,12 +99,10 @@ test("un écart OCR interdit l’import de cette ligne et laisse une autre ligne
   assert.deepEqual(prepareBankImport(args, false, true).payload.rows.map(({ mode }) => mode), ["import", "import"]);
 });
 
-test("les pages natives sont reprises une seule fois et les métadonnées incompatibles empêchent la combinaison", () => {
+test("les pages natives sont reprises une seule fois", () => {
   const native = op("a", .2, { origin: origin(.2, 1, "native") });
   const mixed = merge([native], [native]);
   assert.deepEqual(mixed.operations, [native]);
-  assert.equal(reconcileOcrReadings(statement([native]), statement([native], { accountIdentifier: "00000000002" })), null);
-  assert.equal(reconcileOcrReadings(statement([native]), statement([native], { issues: [{ code: "PERIOD_MISMATCH" }] })), null);
 });
 
 test("SG et SG_SMC rapprochent les deux lectures sans changer l’identité de la lecture principale", () => {
@@ -125,19 +123,68 @@ test("SG et SG_SMC rapprochent les deux lectures sans changer l’identité de l
   }
 });
 
-test("l’équivalence SG et SG_SMC ne lève aucun autre motif de refus", () => {
+function prepareReviewedRows(result, selectionOnly, documentOnly) {
+  const rows = rowsFrom(result).map((row) => ({ ...row, verified: true, resolvedOcr: ["presence"] }));
+  return prepareBankImport({
+    statement: result, account, rows, accepted: true, sha256: "a".repeat(64),
+    findings: new Map(rows.map(({ id }) => [id, { state: "new", candidates: [] }])), decisions: new Map(),
+    choices: new Map(), categories: [], dossierId: "fictif", preferences: [], history: [], context: { importedOccurrences: [] },
+  }, documentOnly, selectionOnly);
+}
+
+test("les métadonnées divergentes laissent les lignes visibles et bloquent toute écriture", () => {
   const sg = statement([op("a", .2)]);
-  for (const [caseName, changes] of [
-    ["référence différente", { accountIdentifier: "00000000002" }],
-    ["référence absente", { accountIdentifier: null }],
-    ["début de période différent", { period: { ...sg.period, start: "2030-12-02" } }],
-    ["fin de période différente", { period: { ...sg.period, end: "2030-12-30" } }],
-    ["période absente", { period: null }],
-    ["type de compte différent", { accountType: "livret_a" }],
-    ["contradiction de compte", { issues: [{ code: "ACCOUNT_MISMATCH" }] }],
-    ["contradiction de période", { issues: [{ code: "PERIOD_MISMATCH" }] }],
+  for (const [changes, code] of [
+    [{ accountIdentifier: "00000000002" }, "ACCOUNT_MISMATCH"],
+    [{ period: { ...sg.period, start: "2030-12-02" } }, "PERIOD_MISMATCH"],
+    [{ period: { ...sg.period, end: "2030-12-30" } }, "PERIOD_MISMATCH"],
+    [{ accountType: "livret_a" }, "ACCOUNT_MISMATCH"],
+    [{ issues: [{ code: "ACCOUNT_MISMATCH" }] }, "ACCOUNT_MISMATCH"],
+    [{ issues: [{ code: "PERIOD_MISMATCH" }] }, "PERIOD_MISMATCH"],
   ]) {
-    const smc = statement([op("a", .2)], { institution: "SG_SMC", ...changes });
-    assert.equal(reconcileOcrReadings(sg, smc), null, caseName);
+    const other = statement([op("a", .201), op("b", .4)], changes);
+    const merged = reconcileOcrReadings(sg, other);
+    const rows = rowsFrom(merged);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(pendingOcr(rows[1]), ["presence"]);
+    assert.ok(merged.issues.some((issue) => issue.code === code && issue.severity === "blocking"));
+    for (const [selectionOnly, documentOnly] of [[false, false], [true, false], [true, true]]) {
+      const prepared = prepareReviewedRows(merged, selectionOnly, documentOnly);
+      assert.equal(prepared.payload, null);
+      assert.match(prepared.reason, /se contredisent/);
+    }
   }
+});
+
+test("l’en-tête incomplet de la seconde passe ne masque pas ses lignes ni l’identité complète du relevé", () => {
+  const sg = statement([op("a", .2)]);
+  const other = statement([op("a", .201, { date: "2030-12-08", cents: 109 }), op("b", .4)], {
+    accountIdentifier: null, accountType: null, period: null,
+  });
+  const result = reconcileOcrReadings(sg, other);
+  const rows = rowsFrom(result);
+  assert.deepEqual(rows.map(pendingOcr), [["date", "cents"], ["presence"]]);
+  assert.equal(result.accountIdentifier, sg.accountIdentifier);
+  assert.equal(result.period, sg.period);
+  assert.equal(bankImportIdentityError(result, account), null);
+});
+
+test("la lecture secondaire ne remplace jamais une identité manquante sur la lecture principale", () => {
+  const other = statement([op("b", .4)]);
+  for (const [missing, reason] of [[{ accountIdentifier: null }, /compte bancaire/], [{ period: null }, /période/]]) {
+    const result = reconcileOcrReadings(statement([op("a", .2)], missing), other);
+    assert.equal(result.operations.length, 2);
+    const prepared = prepareReviewedRows(result, true, false);
+    assert.equal(prepared.payload, null);
+    assert.match(prepared.reason, reason);
+  }
+});
+
+test("un IBAN complet et son RIB exact ne constituent pas une contradiction", () => {
+  const reference = "12345678901234567890123";
+  const a = statement([op("a", .2)], { accountIdentifier: reference });
+  const b = statement([op("a", .201)], { accountIdentifier: "FR00" + reference });
+  const result = reconcileOcrReadings(a, b);
+  assert.deepEqual(result.issues, []);
+  assert.equal(bankImportIdentityError(result, { ...account, reference }), null);
 });

@@ -66,7 +66,7 @@ export type AnalysisError =
   | "TOO_LARGE" | "TOO_MANY_PAGES" | "INVALID_PDF" | "PASSWORD_PROTECTED"
   | "UNSUPPORTED_BROWSER" | "UNRECOGNIZED" | "READ_FAILED" | "CANCELLED";
 export type AnalysisResult =
-  | { status: "needs_review"; statement: ParsedStatement; alternative?: ParsedStatement }
+  | { status: "needs_review"; statement: ParsedStatement }
   | { status: "error"; code: AnalysisError };
 export type AnalysisProgress = {
   stage: "loading" | "extracting" | "ocr" | "retrying" | "checking";

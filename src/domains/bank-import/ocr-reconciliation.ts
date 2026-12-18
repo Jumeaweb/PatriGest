@@ -1,5 +1,6 @@
+import { normalizeReference, sameBankReference } from "./bank-reference";
 import { fold } from "./geometry";
-import type { OcrField, OcrReading, Operation, ParsedStatement } from "./types";
+import type { OcrField, OcrReading, Operation, ParsedStatement, ReviewIssue } from "./types";
 
 const comparedFields: OcrField[] = ["date", "valueDate", "cents", "direction", "label"];
 const normalized = (label: string) => fold(label).replace(/[^a-z0-9]+/g, " ").trim();
@@ -41,19 +42,25 @@ function clearChoice([first, second]: Candidate[]) {
   return first && (!second || second.score - first.score >= 0.003) ? first.index : undefined;
 }
 
-function canCompare(a: ParsedStatement, b: ParsedStatement) {
-  const reference = (statement: ParsedStatement) => statement.accountIdentifier?.replace(/[^A-Z0-9]/gi, "").toUpperCase();
-  // SG statements can be recognized as SG_SMC by one OCR pass.
-  const isSg = (institution: ParsedStatement["institution"]) => institution === "SG" || institution === "SG_SMC";
-  const compatibleInstitution = a.institution === b.institution || isSg(a.institution) && isSg(b.institution);
-  return compatibleInstitution && a.accountType && a.accountType === b.accountType
-    && reference(a) && reference(a) === reference(b)
-    && a.period && b.period && a.period.start === b.period.start && a.period.end === b.period.end
-    && ![...a.issues, ...b.issues].some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH");
+function identityIssues(preferred: ParsedStatement, other: ParsedStatement): ReviewIssue[] {
+  const { accountType, period } = preferred;
+  const primaryReference = normalizeReference(preferred.accountIdentifier);
+  const otherReference = normalizeReference(other.accountIdentifier);
+  const accountMismatch = Boolean(accountType && other.accountType && accountType !== other.accountType)
+    || Boolean(primaryReference && otherReference && !sameBankReference(primaryReference, otherReference));
+  const periodMismatch = period && other.period && (period.start !== other.period.start || period.end !== other.period.end);
+  const issues = [...preferred.issues];
+  for (const [code, mismatch] of [["ACCOUNT_MISMATCH", accountMismatch], ["PERIOD_MISMATCH", periodMismatch]] as const) {
+    if (!issues.some((issue) => issue.code === code) && (mismatch || other.issues.some((issue) => issue.code === code))) {
+      issues.push({ severity: "blocking", code });
+    }
+  }
+  return issues;
 }
 
-export function reconcileOcrReadings(preferred: ParsedStatement, other: ParsedStatement): ParsedStatement | null {
-  if (!canCompare(preferred, other)) return null;
+// Both readings come from the same PDF analysis. Header discrepancies block
+// import via identityIssues, while the combined rows stay available for review.
+export function reconcileOcrReadings(preferred: ParsedStatement, other: ParsedStatement): ParsedStatement {
   const base = preferred.operations.filter(({ origin }) => origin.source === "ocr");
   const extra = other.operations.filter(({ origin }) => origin.source === "ocr");
   const fromBase = candidatesFor(base, extra);
@@ -103,6 +110,5 @@ export function reconcileOcrReadings(preferred: ParsedStatement, other: ParsedSt
   }
   const closingDifference = preferred.opening && preferred.closing
     ? preferred.opening.cents + credit - debit - preferred.closing.cents : null;
-  return { ...preferred, operations, totals: { ...preferred.totals, debit, credit, closingDifference } };
-
+  return { ...preferred, operations, issues: identityIssues(preferred, other), totals: { ...preferred.totals, debit, credit, closingDifference } };
 }

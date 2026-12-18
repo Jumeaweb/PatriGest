@@ -1,6 +1,16 @@
 import assert from "node:assert/strict";
+import { registerHooks } from "node:module";
 import test from "node:test";
-import { amountInCents, bankAccountingStatus, compareAccount, editRow, maskedReference, reviewTotals, rowsFrom } from "./preview-model.ts";
+const hook = registerHooks({
+  resolve(specifier, context, next) {
+    if (context.parentURL?.endsWith("/bank-import/preview-model.ts") && specifier === "./bank-reference") {
+      return next(specifier + ".ts", context);
+    }
+    return next(specifier, context);
+  },
+});
+const { amountInCents, bankAccountingStatus, compareAccount, editRow, maskedReference, reviewTotals, rowsFrom } = await import("./preview-model.ts");
+hook.deregister();
 
 const origin = { page: 1, source: "native", left: .1, right: .9, top: .2, bottom: .22 };
 const balance = (cents, top) => ({ cents, date: "2035-02-01", origin: { ...origin, top } });

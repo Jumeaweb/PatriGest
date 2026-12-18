@@ -1,4 +1,5 @@
 import type { OcrResolution, Operation, ParsedStatement } from "./types";
+import { isFullBankReference, normalizeReference, sameBankReference } from "./bank-reference";
 import type { LabelSuggestion } from "./label-suggestions";
 
 export type AccountForReview = { name: string; bank: string; type: "checking" | "livret_a"; reference: string | null };
@@ -74,7 +75,6 @@ export function similarLabelRows(rows: ReviewRow[], selected: ReviewRow) {
     && row.journalLabel === row.suggestion?.label && row.journalLabel !== selected.journalLabel) : [];
 }
 
-const normalizeReference = (value: string | null) => value?.replace(/[^a-z0-9]/gi, "").toUpperCase() ?? "";
 export function maskedReference(value: string | null) {
   const normalized = normalizeReference(value);
   return normalized.length >= 5 ? "•••• " + normalized.slice(-4) : normalized ? "••••" : "Non identifié";
@@ -85,19 +85,17 @@ export function compareAccount(statement: ParsedStatement, account: AccountForRe
   const knownSg = /\b(?:sg|smc|societe generale|societe marseillaise de credit)\b/.test(declared);
   const a = normalizeReference(account.reference);
   const b = normalizeReference(statement.accountIdentifier);
-  const canonical = (ref: string) => /^FR\d{2}[A-Z0-9]{23}$/.test(ref) ? ref.slice(4) : ref;
-  const full = (ref: string) => /^[0-9]{10}[A-Z0-9]{11}[0-9]{2}$/.test(canonical(ref));
-  const exact = Boolean(a && b && (a === b || full(a) && full(b) && canonical(a) === canonical(b)));
+  const exact = sameBankReference(a, b);
   return {
     mismatch: Boolean(statement.accountType && statement.accountType !== (account.type === "checking" ? "current" : "livret_a"))
-      || full(a) && full(b) && !exact,
+      || isFullBankReference(a) && isFullBankReference(b) && !exact,
     uncertain: !knownSg || !statement.accountType || !exact,
     exact,
   };
 }
 
-export function bankImportIdentityError(statement: ParsedStatement, account: AccountForReview, checkMetadata = true) {
-  if (checkMetadata && statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
+export function bankImportIdentityError(statement: ParsedStatement, account: AccountForReview) {
+  if (statement.issues.some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH"))
     return "Les informations de compte ou de période se contredisent dans le relevé.";
   if (!statement.accountIdentifier || !statement.accountType)
     return "Le compte bancaire n’a pas pu être identifié dans le PDF.";

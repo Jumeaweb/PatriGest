@@ -41,7 +41,6 @@ const issues: Record<string, string> = {
   UNRESOLVED_OPERATION_ROW: "Une ligne du PDF reste illisible ou ambiguë.", MULTIPLE_TOTALS: "Plusieurs totaux imprimés ont été détectés.",
   MULTIPLE_OPENING_BALANCES: "Plusieurs soldes d’ouverture ont été détectés.", NO_OPERATIONS_DETECTED: "Aucune opération détectée.",
   AMBIGUOUS_OPERATION_ATTACHMENT: "Le rattachement de certaines dates, montants ou lignes de libellé est ambigu. Vérifiez les lignes dans le PDF.",
-  OCR_COMPARISON_UNAVAILABLE: "Les métadonnées des deux lectures ne permettent pas de les rapprocher.",
   OCR_SECOND_READ_UNAVAILABLE: "La seconde lecture OCR a échoué. Vérifiez la lecture disponible à partir du PDF.",
   OCR_FIRST_READ_UNRECOGNIZED: "La première lecture OCR n’a pas reconnu le relevé.",
   OCR_SOURCE: "Ligne lue par OCR.", VALUE_DATE_UNCERTAIN: "Date de valeur à confirmer.", LABEL_MISSING: "Libellé à vérifier.",
@@ -191,7 +190,6 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
 }) {
   const [file, setFile] = useState<File | null>(null);
   const [statement, setStatement] = useState<ParsedStatement | null>(null);
-  const [alternative, setAlternative] = useState<ParsedStatement | null>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [progress, setProgress] = useState<AnalysisProgress | null>(null);
   const [error, setError] = useState<AnalysisError | null>(null);
@@ -232,7 +230,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
   function clearResult() {
     setContext(null); setComparisonError(""); setFileNotices([]); setDecisions(new Map());
     setClassificationChoices(new Map()); setFingerprintSha(undefined);
-    setStatement(null); setAlternative(null); setRows([]); setSource(null); setPage(1); setShowPdf(false); setError(null); setAccepted(false); setDirty(false);
+    setStatement(null); setRows([]); setSource(null); setPage(1); setShowPdf(false); setError(null); setAccepted(false); setDirty(false);
   }
   async function analyze(selectedFile = file) {
     if (!selectedFile || active.current || !canDiscard()) return;
@@ -253,7 +251,7 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
         const loadedPreferences = await getPreferencesForAnalysis();
         if (active.current !== controller || controller.signal.aborted) return;
         setStatement(parsed);
-        setAlternative(result.alternative ?? null);
+
         setRows(rowsFrom(parsed, (op) => suggestLabel(op.label, op.direction, dossierId, loadedPreferences, history)));
         if (comparisonAction) await compareWithJournal(selectedFile, parsed, controller);
       }
@@ -513,12 +511,6 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
               if (canDiscard()) { setRows(rowsFrom(statement, propose)); setDecisions(new Map()); setClassificationChoices(new Map()); setDirty(false); }
             }}>Réinitialiser les corrections</button>
           </div>
-          {alternative && <details className="mt-1"><summary>Consulter l’autre lecture OCR</summary>
-            <ul>{alternative.operations.map((op) => <li key={op.id} className="break-words">
-              {date(op.date)} · {op.label} · {money(op.cents)}{" "}
-              <button type="button" className="text-blue-700 underline" onClick={() => { select(op.origin); setShowPdf(true); }}>Voir sur le PDF</button>
-            </li>)}</ul>
-          </details>}
         </details>
       </BankImportConfirmation>
     </>}
@@ -538,12 +530,6 @@ function BankImportPreview({ account, onClose, dossierId, preferences, getPrefer
               if (canDiscard()) { setRows(rowsFrom(statement, propose)); setDecisions(new Map()); setClassificationChoices(new Map()); setAccepted(false); setDirty(false); }
             }}>Réinitialiser les corrections</button>
           </div>
-          {alternative && <details className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm"><summary>Consulter l’autre lecture OCR</summary>
-            <ol className="mt-2 space-y-2">{alternative.operations.map((op) => <li key={op.id} className="break-words">
-              {date(op.date)} · {date(op.valueDate)} · {op.label} · {op.direction === "debit" ? "Débit" : "Crédit"} {money(op.cents)}
-              <button type="button" className={button} onClick={() => select(op.origin)}>Voir la source · page {op.origin.page}</button>
-            </li>)}</ol>
-          </details>}
           {rows.map((row, i) => {
             const finding = findings.get(row.id);
             const decision = decisions.get(row.id);

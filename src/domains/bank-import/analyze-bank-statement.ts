@@ -90,13 +90,7 @@ export function preferOcrRetry(initial: ParsedStatement, retry: ParsedStatement)
 function compareReads(initial: ParsedStatement, retry: ParsedStatement): AnalysisResult {
   const preferRetry = preferOcrRetry(initial, retry);
   const [preferred, other] = preferRetry ? [retry, initial] : [initial, retry];
-  const combined = reconcileOcrReadings(preferred, other);
-  if (combined) return { status: "needs_review", statement: combined };
-
-  return { status: "needs_review", statement: {
-    ...preferred,
-    issues: [...preferred.issues, { severity: "warning", code: "OCR_COMPARISON_UNAVAILABLE" }],
-  }, alternative: other };
+  return { status: "needs_review", statement: reconcileOcrReadings(preferred, other) };
 }
 
 export async function analyzeBankStatement(file: Blob, options: AnalysisOptions = {}): Promise<AnalysisResult> {
@@ -215,12 +209,12 @@ export async function analyzeBankStatement(file: Blob, options: AnalysisOptions 
             page.cleanup();
           }
         }
-        const compatible = parsers.find((candidate) => candidate.recognizes(alternate));
+        const compatible = parser ?? parsers.find((candidate) => candidate.recognizes(alternate));
         if (compatible) {
           const retry = compatible.parse(alternate);
           if (statement) return compareReads(statement, retry);
           retry.issues.push({ severity: "confirmation", code: "OCR_FIRST_READ_UNRECOGNIZED" });
-          return { status: "needs_review", statement: retry };
+          return { status: "needs_review", statement: reconcileOcrReadings(retry, compatible.parse(pages)) };
         }
       } catch (error) {
         ensureActive(signal);

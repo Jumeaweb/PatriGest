@@ -78,7 +78,7 @@ export function prepareBankImport({ statement, account, rows, accepted, sha256, 
   dossierId: string; preferences: ClassificationPreference[]; history: AttestedClassification[]; context: ComparisonContext | null;
 }, documentOnly = false, selectionOnly = false) {
   const refused = (reason: string) => ({ reason, payload: null, unclassified: 0 });
-  const identityError = bankImportIdentityError(statement, account, selectionOnly);
+  const identityError = bankImportIdentityError(statement, account);
   if (identityError || !statement.period || !statement.accountIdentifier || !statement.accountType)
     return refused(identityError ?? "Les métadonnées du relevé sont incomplètes.");
   if (!sha256) return refused("L’empreinte du PDF est indisponible. Relancez l’analyse.");
