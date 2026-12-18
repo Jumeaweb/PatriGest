@@ -43,7 +43,10 @@ function clearChoice([first, second]: Candidate[]) {
 
 function canCompare(a: ParsedStatement, b: ParsedStatement) {
   const reference = (statement: ParsedStatement) => statement.accountIdentifier?.replace(/[^A-Z0-9]/gi, "").toUpperCase();
-  return a.institution === b.institution && a.accountType && a.accountType === b.accountType
+  // SG statements can be recognized as SG_SMC by one OCR pass.
+  const isSg = (institution: ParsedStatement["institution"]) => institution === "SG" || institution === "SG_SMC";
+  const compatibleInstitution = a.institution === b.institution || isSg(a.institution) && isSg(b.institution);
+  return compatibleInstitution && a.accountType && a.accountType === b.accountType
     && reference(a) && reference(a) === reference(b)
     && a.period && b.period && a.period.start === b.period.start && a.period.end === b.period.end
     && ![...a.issues, ...b.issues].some(({ code }) => code === "ACCOUNT_MISMATCH" || code === "PERIOD_MISMATCH");

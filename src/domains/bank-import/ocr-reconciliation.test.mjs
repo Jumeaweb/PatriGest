@@ -9,7 +9,7 @@ const hook = registerHooks({
   },
 });
 const { reconcileOcrReadings } = await import("./ocr-reconciliation.ts");
-const { bankAccountingStatus, editRow, pendingOcr, reviewTotals, rowsFrom } = await import("./preview-model.ts");
+const { bankAccountingStatus, bankImportIdentityError, editRow, pendingOcr, reviewTotals, rowsFrom } = await import("./preview-model.ts");
 const { importSource, prepareBankImport } = await import("./atomic-bank-import.ts");
 hook.deregister();
 
@@ -105,4 +105,39 @@ test("les pages natives sont reprises une seule fois et les métadonnées incomp
   assert.deepEqual(mixed.operations, [native]);
   assert.equal(reconcileOcrReadings(statement([native]), statement([native], { accountIdentifier: "00000000002" })), null);
   assert.equal(reconcileOcrReadings(statement([native]), statement([native], { issues: [{ code: "PERIOD_MISMATCH" }] })), null);
+});
+
+test("SG et SG_SMC rapprochent les deux lectures sans changer l’identité de la lecture principale", () => {
+  const sg = statement([op("a", .2)]);
+  const smc = statement([op("a", .201, { date: "2030-12-08", cents: 109 }), op("b", .4)], { institution: "SG_SMC" });
+  for (const [preferred, other] of [[sg, smc], [smc, sg]]) {
+    const merged = reconcileOcrReadings(preferred, other);
+    assert.ok(merged);
+    assert.equal(merged.institution, preferred.institution);
+    assert.equal(merged.accountIdentifier, preferred.accountIdentifier);
+    assert.equal(merged.period, preferred.period);
+    const rows = rowsFrom(merged);
+    assert.equal(rows.length, 2);
+    assert.deepEqual(pendingOcr(rows[0]), ["date", "cents"]);
+    assert.deepEqual(pendingOcr(rows[1]), ["presence"]);
+    assert.equal(bankImportIdentityError(merged, account), null);
+    assert.ok(bankImportIdentityError(merged, { ...account, reference: "00000000002" }));
+  }
+});
+
+test("l’équivalence SG et SG_SMC ne lève aucun autre motif de refus", () => {
+  const sg = statement([op("a", .2)]);
+  for (const [caseName, changes] of [
+    ["référence différente", { accountIdentifier: "00000000002" }],
+    ["référence absente", { accountIdentifier: null }],
+    ["début de période différent", { period: { ...sg.period, start: "2030-12-02" } }],
+    ["fin de période différente", { period: { ...sg.period, end: "2030-12-30" } }],
+    ["période absente", { period: null }],
+    ["type de compte différent", { accountType: "livret_a" }],
+    ["contradiction de compte", { issues: [{ code: "ACCOUNT_MISMATCH" }] }],
+    ["contradiction de période", { issues: [{ code: "PERIOD_MISMATCH" }] }],
+  ]) {
+    const smc = statement([op("a", .2)], { institution: "SG_SMC", ...changes });
+    assert.equal(reconcileOcrReadings(sg, smc), null, caseName);
+  }
 });
