@@ -10,17 +10,18 @@ function source(relativePath) {
   return readFileSync(new URL(relativePath, import.meta.url), "utf8");
 }
 
-test("la navigation patrimoniale utilise les quatre routes existantes dans l'ordre attendu", () => {
+test("la navigation patrimoniale utilise les cinq routes dans l'ordre attendu", () => {
   assert.deepEqual(getPatrimonyNavigationItems(personId, "patrimony"), [
     { label: "Patrimoine", href: `/dossiers/${personId}?vue=patrimoine`, active: true },
     { label: "Comptes bancaires", href: `/dossiers/${personId}/comptes`, active: false },
     { label: "Patrimoine immobilier", href: `/dossiers/${personId}/patrimoine-immobilier`, active: false },
     { label: "Dettes et emprunts", href: `/dossiers/${personId}/dettes`, active: false },
+    { label: "Inventaires", href: `/dossiers/${personId}/inventaires`, active: false },
   ]);
 });
 
 test("chaque rubrique possède un unique état actif", () => {
-  for (const current of ["patrimony", "accounts", "properties", "debts"]) {
+  for (const current of ["patrimony", "accounts", "properties", "debts", "inventories"]) {
     const items = getPatrimonyNavigationItems(personId, current);
     assert.equal(items.filter(({ active }) => active).length, 1);
   }

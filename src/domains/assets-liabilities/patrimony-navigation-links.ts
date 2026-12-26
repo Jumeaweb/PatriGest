@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-export type PatrimonyNavigationCurrent = "patrimony" | "accounts" | "properties" | "debts";
+export type PatrimonyNavigationCurrent = "patrimony" | "accounts" | "properties" | "debts" | "inventories";
 
 export type PatrimonyNavigationItem = {
   label: string;
@@ -22,5 +22,6 @@ export function getPatrimonyNavigationItems(
     { label: "Comptes bancaires", href: `${base}/comptes`, active: current === "accounts" },
     { label: "Patrimoine immobilier", href: `${base}/patrimoine-immobilier`, active: current === "properties" },
     { label: "Dettes et emprunts", href: `${base}/dettes`, active: current === "debts" },
+    { label: "Inventaires", href: `${base}/inventaires`, active: current === "inventories" },
   ];
 }

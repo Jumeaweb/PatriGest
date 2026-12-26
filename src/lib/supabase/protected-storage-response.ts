@@ -16,7 +16,7 @@ function rangeExceedsObject(range: string, size: bigint) {
 
 export async function protectedStorageResponse(input: {
   request: Request;
-  bucket: "transaction-proofs" | "management-reports" | "bank-statements";
+  bucket: "transaction-proofs" | "management-reports" | "bank-statements" | "inventory-follow-up";
   storagePath: string;
   contentType: string;
   contentDisposition: string;

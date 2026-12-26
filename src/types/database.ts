@@ -1,3 +1,6 @@
+import type { InventoryFollowUpEvent } from "@/domains/patrimony-inventories/follow-up-model";
+import type { InventoryDraft, InventoryEstimate, InventoryItem, InventoryLine, InventoryVersion, InventoryEvidence, InventoryDocument } from "@/domains/patrimony-inventories/model";
+
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[];
 
 type ProtectedPersonStatus = "active" | "archived";
@@ -58,6 +61,13 @@ export type ManagementReportAccountSelectionMode = "included_manual" | "excluded
 export type Database = {
   public: {
     Tables: {
+      patrimony_inventory_follow_up: { Row: InventoryFollowUpEvent; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventory_versions: { Row: InventoryVersion; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventory_evidence: { Row: InventoryEvidence; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventories: { Row: InventoryDraft; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventory_lines: { Row: InventoryLine; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventory_items: { Row: InventoryItem; Insert: never; Update: never; Relationships: [] };
+      patrimony_inventory_estimates: { Row: InventoryEstimate; Insert: never; Update: never; Relationships: [{ foreignKeyName: "patrimony_inventory_estimates_item_id_fkey"; columns: ["item_id"]; isOneToOne: false; referencedRelation: "patrimony_inventory_items"; referencedColumns: ["id"] }] };
       bank_import_manifests: {
         Row: { id: string; protected_person_id: string; financial_account_id: string; pdf_sha256: string; manifest_hash: string; created_at: string };
         Insert: never; Update: never; Relationships: [];
@@ -490,6 +500,17 @@ export type Database = {
     };
     Views: Record<string, never>;
     Functions: {
+      record_inventory_follow_up: { Args: { p_dossier: string; p_version: string; p_id: string; p_type: string; p_date: string; p_recipient: string | null; p_note: string | null; p_transmission: string | null; p_file_name: string | null; p_mime_type: string | null; p_size: number | null; p_sha256: string | null }; Returns: boolean };
+      publish_inventory_follow_up_file: { Args: { p_dossier: string; p_version: string; p_id: string; p_actor: string; p_sha256: string }; Returns: boolean };
+      get_inventory_follow_up_file: { Args: { p_dossier: string; p_version: string; p_id: string }; Returns: { path: string; name: string; mime: string }[] };
+      list_patrimony_inventory_documents: { Args: { p_dossier: string }; Returns: InventoryDocument[] };
+      get_patrimony_inventory_evidence: { Args: { p_dossier: string; p_version: string; p_evidence: string }; Returns: { bucket: string; path: string; name: string }[] };
+      get_patrimony_inventory_review: { Args: { p_dossier: string; p_inventory: string }; Returns: Json };
+      prepare_patrimony_inventory_validation: { Args: { p_dossier: string; p_inventory: string; p_revision: number; p_action: string; p_input: Json }; Returns: number };
+      finish_patrimony_inventory: { Args: { p_dossier: string; p_inventory: string; p_revision: number; p_action: string; p_reason: string }; Returns: string };
+      open_patrimony_inventory: { Args: { p_dossier: string; p_date: string }; Returns: string };
+      change_patrimony_inventory: { Args: { p_dossier: string; p_inventory: string; p_revision: number; p_action: string; p_input: Json }; Returns: number };
+      change_patrimony_inventory_item: { Args: { p_dossier: string; p_action: string; p_item: string | null; p_category: string | null; p_designation: string | null; p_date: string | null; p_amount: number | null }; Returns: string };
       get_transaction_bank_import_origins: { Args: { p_person: string; p_transaction: string }; Returns: Json };
       get_bank_statement_import_origins: { Args: { p_person: string; p_account: string; p_statement: string }; Returns: Json };
       confirm_bank_import: { Args: { p_dossier_id: string; p_account_id: string; p_payload: Json }; Returns: Json };
