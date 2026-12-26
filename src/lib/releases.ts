@@ -10,6 +10,18 @@ export type AppRelease = {
 
 export const APP_RELEASES: readonly AppRelease[] = [
   {
+    version: "1.1.0",
+    date: "2026-12-26",
+    title: "Inventaire initial du patrimoine",
+    summary: "Préparez l’inventaire initial du patrimoine d’une personne protégée, puis retrouvez ses différentes versions et les documents associés dans le dossier.",
+    changes: [
+      "Préparez un brouillon à une date de référence à partir des biens et des comptes du dossier. Complétez-le avec les biens du registre et leurs estimations.",
+      "Repérez les points à vérifier et consignez les réserves avant de valider l’inventaire.",
+      "Générez le PDF de chaque version et rectifiez l’inventaire en conservant les versions précédentes et leurs PDF.",
+      "Déposez le PDF signé et consignez les transmissions, accusés de réception et retours pour la version concernée.",
+    ],
+  },
+  {
     version: "1.0.0",
     date: "2026-12-15",
     title: "Première version stable — Importation des relevés bancaires PDF",
